@@ -6,6 +6,11 @@
 
 **Architecture:** 面板仍然位于现有全屏透明输出窗口内。渲染进程的 `ControlPanel` 统一管理面板矩形、拖动/缩放状态和边界上报；纯函数模块负责尺寸持久化、位置约束和缩放约束；主进程增加面板交互状态，保证拖动或缩放期间鼠标不提前穿透。
 
+## 执行记录
+
+- Task 1-4 已完成，拖动、缩放、尺寸持久化和交互穿透均已验证。
+- Task 5 已完成 README 和最终回归。
+
 **Tech Stack:** Electron 37、TypeScript 5.7、electron-vite 3、Vitest 3、原生 DOM Pointer Events、localStorage
 
 ## Global Constraints
