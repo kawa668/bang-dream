@@ -17,6 +17,33 @@ export interface WindowInteractionInput {
   panelInteracting: boolean
 }
 
+export interface WindowInteractionState {
+  modelBounds: Rect | null
+  panelBounds: Rect | null
+  dragging: boolean
+  panelInteracting: boolean
+  mouseInterceptEnabled: boolean
+}
+
+export interface MousePassThroughTarget {
+  isDestroyed(): boolean
+  setIgnoreMouseEvents(ignore: boolean): void
+}
+
+export function resetWindowInteractionState(
+  state: WindowInteractionState,
+  target: MousePassThroughTarget | null
+): void {
+  state.modelBounds = null
+  state.panelBounds = null
+  state.dragging = false
+  state.panelInteracting = false
+  if (target && !target.isDestroyed()) {
+    target.setIgnoreMouseEvents(true)
+  }
+  state.mouseInterceptEnabled = false
+}
+
 function isInsideWindowPoint(point: Point, origin: Point, bounds: Rect): boolean {
   const left = origin.x + bounds.x
   const top = origin.y + bounds.y

@@ -27,7 +27,11 @@ import { ElectronSttProcessLauncher } from './voice/electronSttProcessLauncher'
 import { buildVoiceCatalog } from './voice/voiceCatalog'
 import { AudioPlayer } from './voice/audioPlayer'
 import { ElectronAudioSink } from './voice/electronAudioSink'
-import { shouldInterceptCursor } from './windowInteraction'
+import {
+  resetWindowInteractionState,
+  shouldInterceptCursor,
+  type WindowInteractionState
+} from './windowInteraction'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -37,11 +41,13 @@ const SHORTCUTS: Array<[string, string]> = [
 ]
 
 let outputWindow: BrowserWindow | null = null
-let modelBounds: { x: number; y: number; width: number; height: number } | null = null
-let panelBounds: { x: number; y: number; width: number; height: number } | null = null
-let isDragging = false
-let panelInteracting = false
-let mouseInterceptEnabled = false
+const interactionState: WindowInteractionState = {
+  modelBounds: null,
+  panelBounds: null,
+  dragging: false,
+  panelInteracting: false,
+  mouseInterceptEnabled: false
+}
 let chatSessionController: ChatSessionController | null = null
 let configService: ConfigService | null = null
 let appConfig: AppConfig | null = null
@@ -67,10 +73,14 @@ function sendToOutput(channel: string, payload?: unknown): void {
   outputWindow.webContents.send(channel, payload)
 }
 
+function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): void {
+  resetWindowInteractionState(interactionState, win)
+}
+
 function createOutputWindow(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay()
   const icon = resolveAppIcon()
-  outputWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     x: workArea.x,
     y: workArea.y,
     width: workArea.width,
@@ -88,13 +98,20 @@ function createOutputWindow(): BrowserWindow {
       nodeIntegration: false
     }
   })
-  outputWindow.setIgnoreMouseEvents(true)
+  outputWindow = win
+  resetOutputInteractionState(win)
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) outputWindow.loadURL(devUrl)
-  else outputWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  outputWindow.on('closed', () => { outputWindow = null })
-  return outputWindow
+  if (devUrl) win.loadURL(devUrl)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  win.on('closed', () => {
+    resetOutputInteractionState(win)
+    if (outputWindow === win) outputWindow = null
+  })
+  win.webContents.on('render-process-gone', () => {
+    resetOutputInteractionState(win)
+  })
+  return win
 }
 
 const writeErrorLog = (error: unknown): void => {
@@ -246,7 +263,7 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.on('model:bounds', (_event, bounds: { x: number; y: number; width: number; height: number }) => {
-    modelBounds = bounds
+    interactionState.modelBounds = bounds
   })
 
   ipcMain.on('panel:bounds', (_event, bounds: {
@@ -255,15 +272,15 @@ app.whenReady().then(async () => {
     width: number
     height: number
   } | null) => {
-    panelBounds = bounds
+    interactionState.panelBounds = bounds
   })
 
   ipcMain.on('panel:interaction', (_event, active: boolean) => {
-    panelInteracting = Boolean(active)
+    interactionState.panelInteracting = Boolean(active)
   })
 
   ipcMain.on('drag-state', (_event, dragging: boolean) => {
-    isDragging = dragging
+    interactionState.dragging = dragging
   })
 
   ipcMain.on('chat:send', (_event, payload: { requestId: string; text: string }) => {
@@ -356,19 +373,19 @@ app.whenReady().then(async () => {
   })
 
   setInterval(() => {
-    if (!outputWindow || !modelBounds) return
+    if (!outputWindow || !interactionState.modelBounds) return
     const cursor = screen.getCursorScreenPoint()
     const winBounds = outputWindow.getBounds()
     const shouldIntercept = shouldInterceptCursor({
       cursor,
       windowBounds: winBounds,
-      modelBounds,
-      panelBounds,
-      dragging: isDragging,
-      panelInteracting
+      modelBounds: interactionState.modelBounds,
+      panelBounds: interactionState.panelBounds,
+      dragging: interactionState.dragging,
+      panelInteracting: interactionState.panelInteracting
     })
-    if (shouldIntercept !== mouseInterceptEnabled) {
-      mouseInterceptEnabled = shouldIntercept
+    if (shouldIntercept !== interactionState.mouseInterceptEnabled) {
+      interactionState.mouseInterceptEnabled = shouldIntercept
       outputWindow.setIgnoreMouseEvents(!shouldIntercept)
     }
   }, 30)

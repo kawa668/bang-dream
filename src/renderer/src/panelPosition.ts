@@ -56,14 +56,30 @@ export function movePanel(rect: Rect, delta: Point, viewport: Size): Rect {
 }
 
 export function resizePanel(rect: Rect, delta: Point, viewport: Size): Rect {
-  const maxWidth = Math.max(0, viewport.width - rect.x - VIEWPORT_MARGIN)
-  const maxHeight = Math.max(0, viewport.height - rect.y - VIEWPORT_MARGIN)
+  const start = normalizePanelStart(rect, viewport)
+  const maxWidth = Math.max(0, viewport.width - start.x - VIEWPORT_MARGIN)
+  const maxHeight = Math.max(0, viewport.height - start.y - VIEWPORT_MARGIN)
   const minWidth = Math.min(MIN_PANEL_WIDTH, maxWidth)
   const minHeight = Math.min(MIN_PANEL_HEIGHT, maxHeight)
   return {
-    ...rect,
-    width: clamp(rect.width + delta.x, minWidth, maxWidth),
-    height: clamp(rect.height + delta.y, minHeight, maxHeight)
+    ...start,
+    width: clamp(start.width + delta.x, minWidth, maxWidth),
+    height: clamp(start.height + delta.y, minHeight, maxHeight)
+  }
+}
+
+function normalizePanelStart(rect: Rect, viewport: Size): Rect {
+  const availableWidth = Math.max(0, viewport.width - VIEWPORT_MARGIN * 2)
+  const availableHeight = Math.max(0, viewport.height - VIEWPORT_MARGIN * 2)
+  const width = clamp(rect.width, 0, availableWidth)
+  const height = clamp(rect.height, 0, availableHeight)
+  const maxX = Math.max(VIEWPORT_MARGIN, viewport.width - width - VIEWPORT_MARGIN)
+  const maxY = Math.max(VIEWPORT_MARGIN, viewport.height - height - VIEWPORT_MARGIN)
+  return {
+    width,
+    height,
+    x: clamp(rect.x, VIEWPORT_MARGIN, maxX),
+    y: clamp(rect.y, VIEWPORT_MARGIN, maxY)
   }
 }
 

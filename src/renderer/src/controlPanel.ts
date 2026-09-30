@@ -15,6 +15,7 @@ import {
 } from './panelTabs'
 import {
   DEFAULT_PANEL_SIZE,
+  getPanelSizeStorage,
   loadPanelSize,
   savePanelSize
 } from './panelSize'
@@ -28,6 +29,7 @@ interface InteractiveState {
   pointerId: number
   startPointer: Point
   startRect: Rect
+  captureTarget: HTMLElement
 }
 
 export class ControlPanel {
@@ -50,7 +52,7 @@ export class ControlPanel {
   ) {
     this.tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
     this.views = [...root.querySelectorAll<HTMLElement>('[role="tabpanel"]')]
-    this.activeTab = loadControlTab()
+    this.activeTab = loadControlTab(getPanelSizeStorage())
     this.resizeObserver = new ResizeObserver(() => this.reportBounds())
 
     const header = root.querySelector<HTMLElement>('.panel-header')
@@ -58,14 +60,12 @@ export class ControlPanel {
     if (!header || !resizeHandle) throw new Error('control panel interaction element not found')
 
     header.addEventListener('pointerdown', this.onHeaderPointerDown)
-    header.addEventListener('pointermove', this.onPointerMove)
-    header.addEventListener('pointerup', this.onPointerUp)
-    header.addEventListener('pointercancel', this.onPointerUp)
     resizeHandle.addEventListener('pointerdown', this.onResizePointerDown)
-    resizeHandle.addEventListener('pointermove', this.onPointerMove)
-    resizeHandle.addEventListener('pointerup', this.onPointerUp)
-    resizeHandle.addEventListener('pointercancel', this.onPointerUp)
     resizeHandle.addEventListener('keydown', this.onResizeKeyDown)
+    window.addEventListener('pointermove', this.onPointerMove)
+    window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerUp)
+    window.addEventListener('lostpointercapture', this.onLostPointerCapture)
     window.addEventListener('blur', () => this.finishPanelInteraction())
 
     root.querySelector<HTMLButtonElement>('#panel-close')?.addEventListener('click', () => this.close())
@@ -173,12 +173,17 @@ export class ControlPanel {
 
   private beginPanelInteraction(event: PointerEvent, className: 'dragging' | 'resizing'): void {
     if (!this.currentRect) return
-    const target = event.currentTarget as HTMLElement
-    target.setPointerCapture(event.pointerId)
+    const captureTarget = event.currentTarget as HTMLElement
+    try {
+      captureTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // Window-level pointer listeners still complete the interaction.
+    }
     const state: InteractiveState = {
       pointerId: event.pointerId,
       startPointer: { x: event.clientX, y: event.clientY },
-      startRect: { ...this.currentRect }
+      startRect: { ...this.currentRect },
+      captureTarget
     }
     if (className === 'dragging') this.dragState = state
     else this.resizeState = state
@@ -206,17 +211,29 @@ export class ControlPanel {
   }
 
   private onPointerUp = (event: PointerEvent): void => {
-    if (
-      this.dragState?.pointerId !== event.pointerId
-      && this.resizeState?.pointerId !== event.pointerId
-    ) {
-      return
-    }
-    const target = event.currentTarget as HTMLElement
-    if (target.hasPointerCapture(event.pointerId)) {
-      target.releasePointerCapture(event.pointerId)
+    const state = this.interactionStateFor(event.pointerId)
+    if (!state) return
+    try {
+      if (state.captureTarget.hasPointerCapture(event.pointerId)) {
+        state.captureTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      // Capture may already have been lost.
     }
     this.finishPanelInteraction()
+  }
+
+  private onLostPointerCapture = (event: PointerEvent): void => {
+    if (!this.interactionStateFor(event.pointerId)) return
+    this.finishPanelInteraction()
+  }
+
+  private interactionStateFor(pointerId: number): InteractiveState | null {
+    return this.dragState?.pointerId === pointerId
+      ? this.dragState
+      : this.resizeState?.pointerId === pointerId
+        ? this.resizeState
+        : null
   }
 
   private finishPanelInteraction(): void {
@@ -225,15 +242,18 @@ export class ControlPanel {
     this.dragState = null
     this.resizeState = null
     this.root.classList.remove('dragging', 'resizing')
-    if (wasResizing && this.currentRect) {
-      this.preferredSize = {
-        width: this.currentRect.width,
-        height: this.currentRect.height
+    try {
+      if (wasResizing && this.currentRect) {
+        this.preferredSize = {
+          width: this.currentRect.width,
+          height: this.currentRect.height
+        }
+        savePanelSize(getPanelSizeStorage(), this.preferredSize)
       }
-      savePanelSize(window.localStorage, this.preferredSize)
+    } finally {
+      window.api.reportPanelInteraction(false)
+      this.reportBounds()
     }
-    window.api.reportPanelInteraction(false)
-    this.reportBounds()
   }
 
   private onResizeKeyDown = (event: KeyboardEvent): void => {
@@ -253,7 +273,7 @@ export class ControlPanel {
     const next = resizePanel(this.currentRect, delta, this.viewport())
     this.applyRect(next)
     this.preferredSize = { width: next.width, height: next.height }
-    savePanelSize(window.localStorage, this.preferredSize)
+    savePanelSize(getPanelSizeStorage(), this.preferredSize)
     this.reportBounds()
   }
 
@@ -272,7 +292,7 @@ export class ControlPanel {
   private showTab(tab: ControlTab): void {
     if (!(CONTROL_TABS as readonly string[]).includes(tab)) tab = 'chat'
     this.activeTab = tab
-    saveControlTab(window.localStorage, tab)
+    saveControlTab(getPanelSizeStorage(), tab)
     for (const button of this.tabs) {
       const selected = button.dataset.tab === tab
       button.setAttribute('aria-selected', String(selected))

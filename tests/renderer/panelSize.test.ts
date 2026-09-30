@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PANEL_SIZE,
   PANEL_SIZE_STORAGE_KEY,
@@ -18,6 +18,10 @@ function createStorage(initial: Record<string, string> = {}) {
 }
 
 describe('panelSize', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('parses finite positive sizes', () => {
     expect(parsePanelSize({ width: 640, height: 480 })).toEqual({
       width: 640,
@@ -57,11 +61,30 @@ describe('panelSize', () => {
     })).toEqual(DEFAULT_PANEL_SIZE)
   })
 
+  it('falls back when the browser storage getter throws', () => {
+    vi.stubGlobal('window', {
+      get localStorage(): never {
+        throw new Error('blocked')
+      }
+    })
+
+    expect(loadPanelSize()).toEqual(DEFAULT_PANEL_SIZE)
+  })
+
   it('saves the size as JSON', () => {
     const storage = createStorage()
     savePanelSize(storage, { width: 512, height: 640 })
     expect(storage.getItem(PANEL_SIZE_STORAGE_KEY)).toBe(
       JSON.stringify({ width: 512, height: 640 })
     )
+  })
+
+  it('ignores storage write errors', () => {
+    expect(() => savePanelSize({
+      getItem: () => null,
+      setItem() {
+        throw new Error('blocked')
+      }
+    }, { width: 512, height: 640 })).not.toThrow()
   })
 })

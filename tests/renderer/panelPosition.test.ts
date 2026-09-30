@@ -97,6 +97,19 @@ describe('panelPosition', () => {
     })
   })
 
+  it('normalizes an out-of-bounds resize start into the viewport', () => {
+    expect(resizePanel(
+      { x: 500, y: 500, width: 100, height: 100 },
+      { x: 0, y: 0 },
+      { width: 400, height: 300 }
+    )).toEqual({
+      x: 288,
+      y: 188,
+      width: 100,
+      height: 100
+    })
+  })
+
   it('chooses the right side when the model is on the left', () => {
     expect(calculatePanelPlacement({
       click: { x: 360, y: 300 },

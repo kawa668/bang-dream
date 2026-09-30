@@ -9,7 +9,7 @@ export const DEFAULT_PANEL_SIZE: PanelSize = {
   height: 620
 }
 
-interface PanelSizeStorage {
+export interface PanelSizeStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
 }
@@ -32,12 +32,19 @@ export function parsePanelSize(value: unknown): PanelSize | null {
   return { width, height }
 }
 
-export function loadPanelSize(
-  storage: PanelSizeStorage | null = window.localStorage
-): PanelSize {
-  if (!storage) return { ...DEFAULT_PANEL_SIZE }
+export function getPanelSizeStorage(): PanelSizeStorage | null {
   try {
-    const raw = storage.getItem(PANEL_SIZE_STORAGE_KEY)
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+export function loadPanelSize(storage?: PanelSizeStorage | null): PanelSize {
+  const resolvedStorage = storage === undefined ? getPanelSizeStorage() : storage
+  if (!resolvedStorage) return { ...DEFAULT_PANEL_SIZE }
+  try {
+    const raw = resolvedStorage.getItem(PANEL_SIZE_STORAGE_KEY)
     if (!raw) return { ...DEFAULT_PANEL_SIZE }
     return parsePanelSize(JSON.parse(raw)) ?? { ...DEFAULT_PANEL_SIZE }
   } catch {
