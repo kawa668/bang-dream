@@ -1,6 +1,11 @@
 import {
   calculatePanelPlacement,
-  type Rect
+  fitPanelSize,
+  movePanel,
+  resizePanel,
+  type Point,
+  type Rect,
+  type Size
 } from './panelPosition'
 import {
   CONTROL_TABS,
@@ -8,10 +13,21 @@ import {
   saveControlTab,
   type ControlTab
 } from './panelTabs'
+import {
+  DEFAULT_PANEL_SIZE,
+  loadPanelSize,
+  savePanelSize
+} from './panelSize'
 
 interface ControlPanelOptions {
   onClose(): void
   onBoundsChange(bounds: Rect | null): void
+}
+
+interface InteractiveState {
+  pointerId: number
+  startPointer: Point
+  startRect: Rect
 }
 
 export class ControlPanel {
@@ -19,8 +35,13 @@ export class ControlPanel {
   private readonly views: HTMLElement[]
   private activeTab: ControlTab
   private openState = false
-  private lastAnchor: { x: number; y: number } | null = null
+  private lastAnchor: Point | null = null
   private lastModelBounds: Rect | null = null
+  private preferredSize: Size = { ...DEFAULT_PANEL_SIZE }
+  private displaySize: Size = { ...DEFAULT_PANEL_SIZE }
+  private currentRect: Rect | null = null
+  private dragState: InteractiveState | null = null
+  private resizeState: InteractiveState | null = null
   private readonly resizeObserver: ResizeObserver
 
   constructor(
@@ -31,6 +52,21 @@ export class ControlPanel {
     this.views = [...root.querySelectorAll<HTMLElement>('[role="tabpanel"]')]
     this.activeTab = loadControlTab()
     this.resizeObserver = new ResizeObserver(() => this.reportBounds())
+
+    const header = root.querySelector<HTMLElement>('.panel-header')
+    const resizeHandle = root.querySelector<HTMLButtonElement>('#panel-resize-handle')
+    if (!header || !resizeHandle) throw new Error('control panel interaction element not found')
+
+    header.addEventListener('pointerdown', this.onHeaderPointerDown)
+    header.addEventListener('pointermove', this.onPointerMove)
+    header.addEventListener('pointerup', this.onPointerUp)
+    header.addEventListener('pointercancel', this.onPointerUp)
+    resizeHandle.addEventListener('pointerdown', this.onResizePointerDown)
+    resizeHandle.addEventListener('pointermove', this.onPointerMove)
+    resizeHandle.addEventListener('pointerup', this.onPointerUp)
+    resizeHandle.addEventListener('pointercancel', this.onPointerUp)
+    resizeHandle.addEventListener('keydown', this.onResizeKeyDown)
+    window.addEventListener('blur', () => this.finishPanelInteraction())
 
     root.querySelector<HTMLButtonElement>('#panel-close')?.addEventListener('click', () => this.close())
     for (const tab of this.tabs) {
@@ -51,9 +87,12 @@ export class ControlPanel {
     return this.openState
   }
 
-  open(click: { x: number; y: number }, modelBounds: Rect | null): void {
+  open(click: Point, modelBounds: Rect | null): void {
+    const viewport = this.viewport()
     this.lastAnchor = click
     this.lastModelBounds = modelBounds
+    this.preferredSize = loadPanelSize()
+    this.displaySize = fitPanelSize(viewport, this.preferredSize)
     this.root.hidden = false
     this.openState = true
     this.reposition()
@@ -66,6 +105,7 @@ export class ControlPanel {
 
   close(): void {
     if (!this.openState) return
+    this.finishPanelInteraction()
     this.openState = false
     this.root.hidden = true
     this.resizeObserver.unobserve(this.root)
@@ -93,28 +133,140 @@ export class ControlPanel {
     if (element) element.textContent = status
   }
 
+  private viewport(): Size {
+    return { width: window.innerWidth, height: window.innerHeight }
+  }
+
   private reposition(): void {
     if (!this.openState || !this.lastAnchor) return
+    this.displaySize = fitPanelSize(this.viewport(), this.preferredSize)
     const placement = calculatePanelPlacement({
       click: this.lastAnchor,
       modelBounds: this.lastModelBounds ?? undefined,
-      viewport: { width: window.innerWidth, height: window.innerHeight }
+      viewport: this.viewport(),
+      panelSize: this.displaySize
     })
-    this.root.style.left = `${placement.x}px`
-    this.root.style.top = `${placement.y}px`
-    this.root.style.width = `${placement.width}px`
-    this.root.style.height = `${placement.height}px`
+    this.applyRect(placement)
+  }
+
+  private applyRect(rect: Rect): void {
+    this.currentRect = { ...rect }
+    this.root.style.left = `${rect.x}px`
+    this.root.style.top = `${rect.y}px`
+    this.root.style.width = `${rect.width}px`
+    this.root.style.height = `${rect.height}px`
+  }
+
+  private onHeaderPointerDown = (event: PointerEvent): void => {
+    if (!this.openState || !this.currentRect || event.button !== 0) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, input, select, textarea, a, [data-panel-no-drag]')) return
+    event.preventDefault()
+    this.beginPanelInteraction(event, 'dragging')
+  }
+
+  private onResizePointerDown = (event: PointerEvent): void => {
+    if (!this.openState || !this.currentRect || event.button !== 0) return
+    event.preventDefault()
+    this.beginPanelInteraction(event, 'resizing')
+  }
+
+  private beginPanelInteraction(event: PointerEvent, className: 'dragging' | 'resizing'): void {
+    if (!this.currentRect) return
+    const target = event.currentTarget as HTMLElement
+    target.setPointerCapture(event.pointerId)
+    const state: InteractiveState = {
+      pointerId: event.pointerId,
+      startPointer: { x: event.clientX, y: event.clientY },
+      startRect: { ...this.currentRect }
+    }
+    if (className === 'dragging') this.dragState = state
+    else this.resizeState = state
+    this.root.classList.add(className)
+    window.api.reportPanelInteraction(true)
+  }
+
+  private onPointerMove = (event: PointerEvent): void => {
+    if (!this.currentRect) return
+    const state = this.dragState?.pointerId === event.pointerId
+      ? this.dragState
+      : this.resizeState?.pointerId === event.pointerId
+        ? this.resizeState
+        : null
+    if (!state) return
+    const delta = {
+      x: event.clientX - state.startPointer.x,
+      y: event.clientY - state.startPointer.y
+    }
+    const next = this.dragState === state
+      ? movePanel(state.startRect, delta, this.viewport())
+      : resizePanel(state.startRect, delta, this.viewport())
+    this.applyRect(next)
+    this.reportBounds()
+  }
+
+  private onPointerUp = (event: PointerEvent): void => {
+    if (
+      this.dragState?.pointerId !== event.pointerId
+      && this.resizeState?.pointerId !== event.pointerId
+    ) {
+      return
+    }
+    const target = event.currentTarget as HTMLElement
+    if (target.hasPointerCapture(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId)
+    }
+    this.finishPanelInteraction()
+  }
+
+  private finishPanelInteraction(): void {
+    if (!this.dragState && !this.resizeState) return
+    const wasResizing = this.resizeState !== null
+    this.dragState = null
+    this.resizeState = null
+    this.root.classList.remove('dragging', 'resizing')
+    if (wasResizing && this.currentRect) {
+      this.preferredSize = {
+        width: this.currentRect.width,
+        height: this.currentRect.height
+      }
+      savePanelSize(window.localStorage, this.preferredSize)
+    }
+    window.api.reportPanelInteraction(false)
+    this.reportBounds()
+  }
+
+  private onResizeKeyDown = (event: KeyboardEvent): void => {
+    if (!this.openState || !this.currentRect) return
+    const step = event.shiftKey ? 40 : 10
+    const delta = event.key === 'ArrowLeft'
+      ? { x: -step, y: 0 }
+      : event.key === 'ArrowRight'
+        ? { x: step, y: 0 }
+        : event.key === 'ArrowUp'
+          ? { x: 0, y: -step }
+          : event.key === 'ArrowDown'
+            ? { x: 0, y: step }
+            : null
+    if (!delta) return
+    event.preventDefault()
+    const next = resizePanel(this.currentRect, delta, this.viewport())
+    this.applyRect(next)
+    this.preferredSize = { width: next.width, height: next.height }
+    savePanelSize(window.localStorage, this.preferredSize)
+    this.reportBounds()
   }
 
   private reportBounds(): void {
     if (!this.openState) return
     const rect = this.root.getBoundingClientRect()
-    this.options.onBoundsChange({
+    this.currentRect = {
       x: rect.x,
       y: rect.y,
       width: rect.width,
       height: rect.height
-    })
+    }
+    this.options.onBoundsChange(this.currentRect)
   }
 
   private showTab(tab: ControlTab): void {
