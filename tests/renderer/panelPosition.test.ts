@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   calculatePanelPlacement,
-  fitPanelSize
+  fitPanelSize,
+  movePanel,
+  resizePanel
 } from '../../src/renderer/src/panelPosition'
 
 describe('panelPosition', () => {
@@ -12,10 +14,72 @@ describe('panelPosition', () => {
     })
   })
 
+  it('fits a preferred size inside the viewport', () => {
+    expect(fitPanelSize(
+      { width: 1200, height: 800 },
+      { width: 500, height: 700 }
+    )).toEqual({
+      width: 500,
+      height: 700
+    })
+  })
+
   it('shrinks the panel inside a small viewport', () => {
     expect(fitPanelSize({ width: 400, height: 300 })).toEqual({
       width: 376,
       height: 276
+    })
+  })
+
+  it('moves a panel to the bottom-right boundary', () => {
+    expect(movePanel(
+      { x: 100, y: 100, width: 420, height: 620 },
+      { x: 800, y: 700 },
+      { width: 1200, height: 800 }
+    )).toEqual({
+      x: 768,
+      y: 168,
+      width: 420,
+      height: 620
+    })
+  })
+
+  it('moves a panel to the top-left boundary', () => {
+    expect(movePanel(
+      { x: 100, y: 100, width: 420, height: 620 },
+      { x: -200, y: -200 },
+      { width: 1200, height: 800 }
+    )).toEqual({
+      x: 12,
+      y: 12,
+      width: 420,
+      height: 620
+    })
+  })
+
+  it('resizes a panel down to the minimum size', () => {
+    expect(resizePanel(
+      { x: 400, y: 100, width: 420, height: 620 },
+      { x: -500, y: -500 },
+      { width: 1200, height: 800 }
+    )).toEqual({
+      x: 400,
+      y: 100,
+      width: 320,
+      height: 360
+    })
+  })
+
+  it('limits a resize to the remaining viewport space', () => {
+    expect(resizePanel(
+      { x: 900, y: 700, width: 200, height: 80 },
+      { x: 400, y: 400 },
+      { width: 1200, height: 800 }
+    )).toEqual({
+      x: 900,
+      y: 700,
+      width: 288,
+      height: 88
     })
   })
 

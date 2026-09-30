@@ -21,24 +21,64 @@ export interface PanelPlacementInput {
   panelSize?: Size
 }
 
-const VIEWPORT_MARGIN = 12
-const MODEL_GAP = 12
+export const VIEWPORT_MARGIN = 12
+export const MIN_PANEL_WIDTH = 320
+export const MIN_PANEL_HEIGHT = 360
+
 const MAX_PANEL_WIDTH = 420
 const MAX_PANEL_HEIGHT = 620
-const MIN_PANEL_HEIGHT = 360
+const MODEL_GAP = 12
 const VERTICAL_OFFSET = 80
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
 }
 
-export function fitPanelSize(viewport: Size): Size {
+export function fitPanelSize(viewport: Size, preferred?: Size): Size {
   const availableWidth = Math.max(0, viewport.width - VIEWPORT_MARGIN * 2)
   const availableHeight = Math.max(0, viewport.height - VIEWPORT_MARGIN * 2)
-  const preferredHeight = Math.max(MIN_PANEL_HEIGHT, viewport.height * 0.82)
+  const preferredHeight = preferred?.height
+    ?? Math.min(MAX_PANEL_HEIGHT, Math.max(MIN_PANEL_HEIGHT, viewport.height * 0.82))
+  const minWidth = Math.min(MIN_PANEL_WIDTH, availableWidth)
+  const minHeight = Math.min(MIN_PANEL_HEIGHT, availableHeight)
   return {
-    width: Math.min(MAX_PANEL_WIDTH, availableWidth),
-    height: Math.min(MAX_PANEL_HEIGHT, preferredHeight, availableHeight)
+    width: clamp(preferred?.width ?? MAX_PANEL_WIDTH, minWidth, availableWidth),
+    height: clamp(preferredHeight, minHeight, availableHeight)
+  }
+}
+
+export function movePanel(rect: Rect, delta: Point, viewport: Size): Rect {
+  return constrainPanelRect({
+    ...rect,
+    x: rect.x + delta.x,
+    y: rect.y + delta.y
+  }, viewport)
+}
+
+export function resizePanel(rect: Rect, delta: Point, viewport: Size): Rect {
+  const maxWidth = Math.max(0, viewport.width - rect.x - VIEWPORT_MARGIN)
+  const maxHeight = Math.max(0, viewport.height - rect.y - VIEWPORT_MARGIN)
+  const minWidth = Math.min(MIN_PANEL_WIDTH, maxWidth)
+  const minHeight = Math.min(MIN_PANEL_HEIGHT, maxHeight)
+  return {
+    ...rect,
+    width: clamp(rect.width + delta.x, minWidth, maxWidth),
+    height: clamp(rect.height + delta.y, minHeight, maxHeight)
+  }
+}
+
+function constrainPanelRect(rect: Rect, viewport: Size): Rect {
+  const size = fitPanelSize(viewport, {
+    width: rect.width,
+    height: rect.height
+  })
+  const maxX = Math.max(VIEWPORT_MARGIN, viewport.width - size.width - VIEWPORT_MARGIN)
+  const maxY = Math.max(VIEWPORT_MARGIN, viewport.height - size.height - VIEWPORT_MARGIN)
+  return {
+    ...rect,
+    ...size,
+    x: clamp(rect.x, VIEWPORT_MARGIN, maxX),
+    y: clamp(rect.y, VIEWPORT_MARGIN, maxY)
   }
 }
 
