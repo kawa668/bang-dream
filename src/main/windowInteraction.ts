@@ -14,6 +14,7 @@ export interface WindowInteractionInput {
   modelBounds: Rect | null
   panelBounds: Rect | null
   dragging: boolean
+  panelInteracting: boolean
 }
 
 function isInsideWindowPoint(point: Point, origin: Point, bounds: Rect): boolean {
@@ -26,7 +27,7 @@ function isInsideWindowPoint(point: Point, origin: Point, bounds: Rect): boolean
 }
 
 export function shouldInterceptCursor(input: WindowInteractionInput): boolean {
-  if (input.dragging) return true
+  if (input.dragging || input.panelInteracting) return true
   if (
     input.modelBounds
     && isInsideWindowPoint(input.cursor, input.windowBounds, input.modelBounds)

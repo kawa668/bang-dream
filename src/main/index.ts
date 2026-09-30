@@ -40,6 +40,7 @@ let outputWindow: BrowserWindow | null = null
 let modelBounds: { x: number; y: number; width: number; height: number } | null = null
 let panelBounds: { x: number; y: number; width: number; height: number } | null = null
 let isDragging = false
+let panelInteracting = false
 let mouseInterceptEnabled = false
 let chatSessionController: ChatSessionController | null = null
 let configService: ConfigService | null = null
@@ -257,6 +258,10 @@ app.whenReady().then(async () => {
     panelBounds = bounds
   })
 
+  ipcMain.on('panel:interaction', (_event, active: boolean) => {
+    panelInteracting = Boolean(active)
+  })
+
   ipcMain.on('drag-state', (_event, dragging: boolean) => {
     isDragging = dragging
   })
@@ -359,7 +364,8 @@ app.whenReady().then(async () => {
       windowBounds: winBounds,
       modelBounds,
       panelBounds,
-      dragging: isDragging
+      dragging: isDragging,
+      panelInteracting
     })
     if (shouldIntercept !== mouseInterceptEnabled) {
       mouseInterceptEnabled = shouldIntercept

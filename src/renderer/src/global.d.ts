@@ -25,6 +25,7 @@ declare global {
         width: number
         height: number
       } | null) => void
+      reportPanelInteraction: (active: boolean) => void
       reportDragging: (dragging: boolean) => void
       sendChatMessage: (requestId: RequestId, text: string) => void
       clearChat: (requestId: RequestId) => void

@@ -12,7 +12,8 @@ describe('shouldInterceptCursor', () => {
       windowBounds,
       modelBounds,
       panelBounds: null,
-      dragging: false
+      dragging: false,
+      panelInteracting: false
     })).toBe(true)
   })
 
@@ -22,7 +23,8 @@ describe('shouldInterceptCursor', () => {
       windowBounds,
       modelBounds,
       panelBounds,
-      dragging: false
+      dragging: false,
+      panelInteracting: false
     })).toBe(true)
   })
 
@@ -32,17 +34,30 @@ describe('shouldInterceptCursor', () => {
       windowBounds,
       modelBounds,
       panelBounds,
-      dragging: false
+      dragging: false,
+      panelInteracting: false
     })).toBe(false)
   })
 
-  it('intercepts everywhere while dragging', () => {
+  it('intercepts everywhere while dragging the model', () => {
     expect(shouldInterceptCursor({
       cursor: { x: 1050, y: 750 },
       windowBounds,
       modelBounds,
       panelBounds,
-      dragging: true
+      dragging: true,
+      panelInteracting: false
+    })).toBe(true)
+  })
+
+  it('intercepts everywhere while dragging or resizing the panel', () => {
+    expect(shouldInterceptCursor({
+      cursor: { x: 1050, y: 750 },
+      windowBounds,
+      modelBounds,
+      panelBounds,
+      dragging: false,
+      panelInteracting: true
     })).toBe(true)
   })
 })

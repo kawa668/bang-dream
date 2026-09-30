@@ -48,6 +48,9 @@ const api = {
   } | null): void => {
     ipcRenderer.send('panel:bounds', bounds)
   },
+  reportPanelInteraction: (active: boolean): void => {
+    ipcRenderer.send('panel:interaction', active)
+  },
   reportDragging: (dragging: boolean): void => {
     ipcRenderer.send('drag-state', dragging)
   },
