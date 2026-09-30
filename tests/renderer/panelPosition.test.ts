@@ -31,6 +31,20 @@ describe('panelPosition', () => {
     })
   })
 
+  it('shrinks an oversized persisted size for a smaller viewport', () => {
+    expect(calculatePanelPlacement({
+      click: { x: 200, y: 150 },
+      viewport: { width: 400, height: 300 },
+      panelSize: { width: 500, height: 700 }
+    })).toEqual({
+      x: 12,
+      y: 12,
+      width: 376,
+      height: 276,
+      side: 'right'
+    })
+  })
+
   it('moves a panel to the bottom-right boundary', () => {
     expect(movePanel(
       { x: 100, y: 100, width: 420, height: 620 },

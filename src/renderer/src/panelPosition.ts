@@ -83,7 +83,7 @@ function constrainPanelRect(rect: Rect, viewport: Size): Rect {
 }
 
 export function calculatePanelPlacement(input: PanelPlacementInput): PanelPlacement {
-  const panelSize = input.panelSize ?? fitPanelSize(input.viewport)
+  const panelSize = fitPanelSize(input.viewport, input.panelSize)
   const model = input.modelBounds
   const rightSpace = model
     ? input.viewport.width - (model.x + model.width)
