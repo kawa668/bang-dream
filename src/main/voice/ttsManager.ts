@@ -179,10 +179,12 @@ export class TTSManager {
     if (this.startPromise) return this.startPromise
     this.setRuntimeState('starting', requestId)
     this.startPromise = (async () => {
+      if (this.disposed) throw new Error('GPT-SoVITS 启动已取消')
       if (await this.provider.probeReady()) {
         this.managed = false
         return
       }
+      if (this.disposed) throw new Error('GPT-SoVITS 启动已取消')
       const port = new URL(this.config.ttsEndpoint).port || '9880'
       this.process = this.launcher.launch({
         gptSovitsDir: this.config.gptSovitsDir,
@@ -190,10 +192,15 @@ export class TTSManager {
       })
       this.managed = true
       const deadline = Date.now() + this.config.startupTimeoutMs
-      while (Date.now() < deadline) {
+      while (!this.disposed && Date.now() < deadline) {
         await this.sleep(this.pollIntervalMs)
+        if (this.process.hasExited?.()) {
+          const details = this.process.errorOutput?.().trim()
+          throw new Error(`GPT-SoVITS 启动失败${details ? `：${details}` : ''}`)
+        }
         if (await this.provider.probeReady()) return
       }
+      if (this.disposed) throw new Error('GPT-SoVITS 启动已取消')
       throw new Error('GPT-SoVITS 启动超时，请检查路径和运行环境')
     })().catch((error) => {
       if (this.process) {

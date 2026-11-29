@@ -28,14 +28,27 @@ describe('GPTSoVITSProvider', () => {
 
     await expect(provider.probeReady()).resolves.toBe(true)
 
-    const [url] = fetchMock.mock.calls[0] as [string]
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:9880/tts?text_lang=auto&prompt_lang=ja')
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('probeReady rejects text/plain 500 responses', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response('Internal Server Error', { status: 500 })
     )
+    const provider = new GPTSoVITSProvider({
+      endpoint: 'http://127.0.0.1:9880',
+      fetchImpl: fetchMock
+    })
+
+    await expect(provider.probeReady()).resolves.toBe(false)
+  })
+
+  it('probeReady treats an aborted response body as not ready', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      text: vi.fn().mockRejectedValue(new Error('aborted'))
+    } as unknown as Response)
     const provider = new GPTSoVITSProvider({
       endpoint: 'http://127.0.0.1:9880',
       fetchImpl: fetchMock
@@ -58,6 +71,9 @@ describe('GPTSoVITSProvider', () => {
     expect(urls[0]).toContain(encodeURIComponent(profile.gptWeightsPath))
     expect(urls[1]).toContain('/set_sovits_weights?weights_path=')
     expect(urls[1]).toContain(encodeURIComponent(profile.sovitsWeightsPath))
+    for (const [, init] of fetchMock.mock.calls as Array<[string, RequestInit]>) {
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+    }
   })
 
   it('synthesize posts text and returns audio bytes', async () => {
@@ -76,6 +92,7 @@ describe('GPTSoVITSProvider', () => {
     expect(Array.from(result)).toEqual([1, 2, 3, 4])
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:9880/tts')
+    expect(init.signal).toBeInstanceOf(AbortSignal)
     const body = JSON.parse(String(init.body))
     expect(body).toMatchObject({
       text: '你好',
@@ -86,5 +103,30 @@ describe('GPTSoVITSProvider', () => {
       media_type: 'wav',
       streaming_mode: 0
     })
+  })
+
+  it('aborts a hung synthesize request', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })))
+    const provider = new GPTSoVITSProvider({
+      endpoint: 'http://127.0.0.1:9880',
+      requestTimeoutMs: 10
+    })
+
+    await expect(provider.synthesize(profile, 'hello')).rejects.toThrow()
+  })
+
+  it('passes a control timeout to requestExit', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'))
+    const provider = new GPTSoVITSProvider({
+      endpoint: 'http://127.0.0.1:9880',
+      fetchImpl: fetchMock
+    })
+
+    await provider.requestExit()
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 })

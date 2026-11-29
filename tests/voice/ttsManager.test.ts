@@ -56,20 +56,32 @@ class FakeProvider implements TextToSpeechProvider {
 class FakeLauncher implements VoiceProcessLauncher {
   launchCalls = 0
   processes: FakeProcess[] = []
+  onLaunch: ((process: FakeProcess) => void) | null = null
 
   launch(): GptSoVITSProcess {
     this.launchCalls += 1
     const process = new FakeProcess()
     this.processes.push(process)
+    this.onLaunch?.(process)
     return process
   }
 }
 
 class FakeProcess {
   killed = false
+  exited = false
+  stderr = ''
 
   kill(): void {
     this.killed = true
+  }
+
+  hasExited(): boolean {
+    return this.exited
+  }
+
+  errorOutput(): string {
+    return this.stderr
   }
 }
 
@@ -169,6 +181,27 @@ describe('TTSManager', () => {
     await manager.setEnabled(false)
 
     expect(provider.exitCalls).toBe(1)
+    expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('fails immediately when the managed process exits during startup', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false]
+    const launcher = new FakeLauncher()
+    launcher.onLaunch = (process) => {
+      process.exited = true
+      process.stderr = 'python path missing'
+    }
+    const { manager, states } = createManager(
+      provider,
+      launcher,
+      { ...voiceConfig, startupTimeoutMs: 60000 }
+    )
+
+    await manager.setEnabled(true, 'req')
+
+    expect(states.at(-1)?.state.runtimeState).toBe('error')
+    expect(states.at(-1)?.state.message).toContain('python path missing')
     expect(launcher.processes[0]?.killed).toBe(true)
   })
 
