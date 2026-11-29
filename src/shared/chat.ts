@@ -47,6 +47,7 @@ export interface LLMSettingsView {
   timeoutMs: number
   maxHistory: number
   hasApiKey: boolean
+  apiKeyError?: string
 }
 
 export interface LLMSettingsSave {

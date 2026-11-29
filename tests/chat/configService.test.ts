@@ -253,4 +253,68 @@ describe('ConfigService', () => {
 
     expect(config.llm.sessionId).toBe('ses_ffa09605-3186-493d-b5a2-8bf89c95b32d')
   })
+
+  it('uses legacy currentCharacter when selectedVoice is missing', async () => {
+    await writeFile(join(dir, 'config.json'), JSON.stringify({
+      currentCharacter: 'anon',
+      llm: { model: 'custom-model' }
+    }), 'utf8')
+    const service = new ConfigService(join(dir, 'config.json'), new FakeSecretStore())
+
+    const config = await service.load()
+
+    expect(config.currentCharacter).toBe('anon')
+    expect(config.voice.selectedVoice).toBe('千早爱音')
+  })
+
+  it('falls back invalid persisted numeric values instead of applying them', async () => {
+    await writeFile(join(dir, 'config.json'), JSON.stringify({
+      llm: { temperature: -1, timeoutMs: 0, maxHistory: 0 },
+      voice: { sttTimeoutMs: 0, startupTimeoutMs: 0 }
+    }), 'utf8')
+    const service = new ConfigService(join(dir, 'config.json'), new FakeSecretStore())
+
+    const config = await service.load()
+
+    expect(config.llm.temperature).toBe(0.8)
+    expect(config.llm.timeoutMs).toBe(30000)
+    expect(config.llm.maxHistory).toBe(20)
+    expect(config.voice.sttTimeoutMs).toBe(600000)
+    expect(config.voice.startupTimeoutMs).toBe(300000)
+  })
+
+  it('backs up corrupted config and returns defaults', async () => {
+    const filePath = join(dir, 'config.json')
+    const recovered: string[] = []
+    await writeFile(filePath, 'not-json', 'utf8')
+    const service = new ConfigService(
+      filePath,
+      new FakeSecretStore(),
+      { onRecovery: (backupPath) => recovered.push(backupPath) }
+    )
+
+    const config = await service.load()
+
+    expect(config.currentCharacter).toBe('mutsumi')
+    expect(recovered).toHaveLength(1)
+    expect(await readFile(recovered[0], 'utf8')).toBe('not-json')
+  })
+
+  it('reports an undecryptable key without preventing config load', async () => {
+    const service = new ConfigService(
+      join(dir, 'config.json'),
+      {
+        isAvailable: () => true,
+        encrypt: (plain) => `enc:${plain}`,
+        decrypt: () => {
+          throw new Error('keychain unavailable')
+        }
+      }
+    )
+    const config = await service.load()
+    config.llm.apiKeyEncrypted = 'broken'
+
+    expect(service.getApiKey(config)).toBe('')
+    expect(service.toView(config).apiKeyError).toContain('无法解密')
+  })
 })

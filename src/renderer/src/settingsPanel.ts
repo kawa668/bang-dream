@@ -59,7 +59,8 @@ export class SettingsPanel {
     this.maxHistory.value = String(view.maxHistory)
     this.apiKey.value = ''
     this.character.textContent = `当前角色：${view.characterName}`
-    this.status.textContent = view.hasApiKey ? 'API Key 已保存' : '尚未保存 API Key'
+    this.status.textContent = view.apiKeyError
+      ?? (view.hasApiKey ? 'API Key 已保存' : '尚未保存 API Key')
   }
 
   private async save(): Promise<void> {

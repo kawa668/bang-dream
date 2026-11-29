@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, rename } from 'node:fs/promises'
 import type {
   AppConfig,
   LLMConfig,
@@ -15,6 +15,7 @@ import {
   profileForCharacter
 } from '../shared/characterProfiles'
 import type { CharacterId } from '../shared/characterProfiles'
+import { normalizePositiveInteger } from './configValidation'
 import { SerialTaskQueue, writeJsonAtomic } from './storage/serialJsonFile'
 
 const LEGACY_MODEL_IDS: Record<string, string> = {
@@ -31,6 +32,10 @@ export interface SecretStore {
   isAvailable(): boolean
   encrypt(plain: string): string
   decrypt(encrypted: string): string
+}
+
+export interface ConfigServiceOptions {
+  onRecovery?: (backupPath: string) => void
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -66,10 +71,11 @@ function cloneDefaults(): AppConfig {
 }
 
 function normalizeVoice(
-  value?: Partial<VoiceConfig> & { defaultVoice?: unknown }
+  value: (Partial<VoiceConfig> & { defaultVoice?: unknown }) | undefined,
+  fallbackVoice: VoiceId
 ): VoiceConfig {
   const source = value ?? {}
-  const selected = source.selectedVoice ?? source.defaultVoice ?? DEFAULT_CONFIG.voice.selectedVoice
+  const selected = source.selectedVoice ?? source.defaultVoice ?? fallbackVoice
   return {
     enabled: typeof source.enabled === 'boolean'
       ? source.enabled
@@ -79,10 +85,13 @@ function normalizeVoice(
     sttEndpoint: source.sttEndpoint?.trim() || DEFAULT_CONFIG.voice.sttEndpoint,
     whisperModel: source.whisperModel?.trim() || DEFAULT_CONFIG.voice.whisperModel,
     sttPrecision: source.sttPrecision?.trim() || DEFAULT_CONFIG.voice.sttPrecision,
-    sttTimeoutMs: normalizeNumber(source.sttTimeoutMs, DEFAULT_CONFIG.voice.sttTimeoutMs),
+    sttTimeoutMs: normalizePositiveInteger(
+      source.sttTimeoutMs,
+      DEFAULT_CONFIG.voice.sttTimeoutMs
+    ),
     gptSovitsDir: source.gptSovitsDir?.trim() || DEFAULT_CONFIG.voice.gptSovitsDir,
     trainingAudioDir: source.trainingAudioDir?.trim() || DEFAULT_CONFIG.voice.trainingAudioDir,
-    startupTimeoutMs: normalizeNumber(
+    startupTimeoutMs: normalizePositiveInteger(
       source.startupTimeoutMs,
       DEFAULT_CONFIG.voice.startupTimeoutMs
     ),
@@ -94,7 +103,11 @@ function normalizeVoice(
 
 function mergeDefaults(value: LegacyConfig | undefined): AppConfig {
   const defaults = cloneDefaults()
-  const voice = normalizeVoice(value?.voice)
+  const legacyCharacter = legacyCharacterId(value?.currentCharacter)
+  const fallbackVoice = legacyCharacter
+    ? DEFAULT_VOICE_FOR_CHARACTER[legacyCharacter]
+    : DEFAULT_CONFIG.voice.selectedVoice
+  const voice = normalizeVoice(value?.voice, fallbackVoice)
   const currentCharacter = characterForVoice(voice.selectedVoice)
   const legacyCurrent = value?.currentCharacter
   const promotedModel = legacyCurrent
@@ -112,9 +125,9 @@ function mergeDefaults(value: LegacyConfig | undefined): AppConfig {
         : defaults.llm.apiKeyEncrypted,
       sessionId: normalizeSessionId(value?.llm?.sessionId) ?? createSessionId(),
       model,
-      temperature: normalizeNumber(value?.llm?.temperature, defaults.llm.temperature),
-      timeoutMs: normalizeNumber(value?.llm?.timeoutMs, defaults.llm.timeoutMs),
-      maxHistory: normalizeNumber(value?.llm?.maxHistory, defaults.llm.maxHistory)
+      temperature: normalizeTemperature(value?.llm?.temperature, defaults.llm.temperature),
+      timeoutMs: normalizePositiveInteger(value?.llm?.timeoutMs, defaults.llm.timeoutMs),
+      maxHistory: normalizePositiveInteger(value?.llm?.maxHistory, defaults.llm.maxHistory)
     },
     voice,
     currentCharacter
@@ -122,19 +135,39 @@ function mergeDefaults(value: LegacyConfig | undefined): AppConfig {
 }
 
 function needsMigration(value: LegacyConfig): boolean {
-  const voice = normalizeVoice(value.voice)
+  const legacyCharacter = legacyCharacterId(value.currentCharacter)
+  const fallbackVoice = legacyCharacter
+    ? DEFAULT_VOICE_FOR_CHARACTER[legacyCharacter]
+    : DEFAULT_CONFIG.voice.selectedVoice
+  const voice = normalizeVoice(value.voice, fallbackVoice)
   const currentCharacter = characterForVoice(voice.selectedVoice)
   return Object.prototype.hasOwnProperty.call(value, 'characters')
     || Object.prototype.hasOwnProperty.call(value.llm ?? {}, 'systemPrompt')
     || Object.prototype.hasOwnProperty.call(value.voice ?? {}, 'defaultVoice')
     || normalizeSessionId(value.llm?.sessionId) === undefined
+    || !isValidTemperature(value.llm?.temperature)
+    || !isPositiveInteger(value.llm?.timeoutMs)
+    || !isPositiveInteger(value.llm?.maxHistory)
+    || !isPositiveInteger(value.voice?.sttTimeoutMs)
+    || !isPositiveInteger(value.voice?.startupTimeoutMs)
     || (typeof value.llm?.model === 'string'
       && normalizeModelId(value.llm.model) !== value.llm.model)
     || value.currentCharacter !== currentCharacter
 }
 
-function normalizeNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+function normalizeTemperature(value: unknown, fallback: number): number {
+  return isValidTemperature(value) ? value : fallback
+}
+
+function isValidTemperature(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isFinite(value)
+    && value >= 0
+    && value <= 2
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
 function normalizeModelId(model?: string): string | undefined {
@@ -153,23 +186,48 @@ function createSessionId(): string {
   return `ses_${randomUUID()}`
 }
 
+function legacyCharacterId(value: unknown): CharacterId | null {
+  if (
+    value === 'mutsumi'
+    || value === 'anon'
+    || value === 'sakiko-white'
+    || value === 'sakiko-black'
+    || value === 'mortis'
+  ) {
+    return value
+  }
+  return value === 'sakiko' ? 'sakiko-white' : null
+}
+
 export class ConfigService {
   private readonly writeQueue = new SerialTaskQueue()
+  private apiKeyError: string | null = null
 
   constructor(
     private readonly filePath: string,
-    private readonly secretStore: SecretStore
+    private readonly secretStore: SecretStore,
+    private readonly options: ConfigServiceOptions = {}
   ) {}
 
   async load(): Promise<AppConfig> {
     try {
       const raw = await readFile(this.filePath, 'utf8')
-      const value = JSON.parse(raw) as LegacyConfig
+      const parsed = JSON.parse(raw) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new SyntaxError('config root is not an object')
+      }
+      const value = parsed as LegacyConfig
       const config = mergeDefaults(value)
       if (needsMigration(value)) await this.save(config)
       return config
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return cloneDefaults()
+      if (error instanceof SyntaxError) {
+        const backupPath = `${this.filePath}.corrupt-${Date.now()}`
+        await rename(this.filePath, backupPath)
+        this.options.onRecovery?.(backupPath)
+        return cloneDefaults()
+      }
       throw error
     }
   }
@@ -195,14 +253,23 @@ export class ConfigService {
   }
 
   getApiKey(config: AppConfig): string {
-    return config.llm.apiKeyEncrypted
-      ? this.secretStore.decrypt(config.llm.apiKeyEncrypted)
-      : ''
+    if (!config.llm.apiKeyEncrypted) {
+      this.apiKeyError = null
+      return ''
+    }
+    try {
+      const apiKey = this.secretStore.decrypt(config.llm.apiKeyEncrypted)
+      this.apiKeyError = null
+      return apiKey
+    } catch {
+      this.apiKeyError = 'API Key 无法解密，请重新输入'
+      return ''
+    }
   }
 
   toView(config: AppConfig): LLMSettingsView {
     const profile = profileForCharacter(config.currentCharacter)
-    return {
+    const view: LLMSettingsView = {
       baseUrl: config.llm.baseUrl,
       model: config.llm.model,
       characterId: profile.id,
@@ -212,6 +279,8 @@ export class ConfigService {
       maxHistory: config.llm.maxHistory,
       hasApiKey: config.llm.apiKeyEncrypted.length > 0
     }
+    if (this.apiKeyError) view.apiKeyError = this.apiKeyError
+    return view
   }
 
   applySave(config: AppConfig, save: LLMSettingsSave): AppConfig {

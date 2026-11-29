@@ -1,12 +1,16 @@
 import type { ChatMessage } from '../../shared/chat'
+import { normalizePositiveInteger } from '../configValidation'
 
 export class ConversationManager {
   private messages: ChatMessage[] = []
+  private readonly maxHistory: number
 
   constructor(
-    private readonly maxHistory: number,
+    maxHistory: number,
     private readonly systemPrompt: string
-  ) {}
+  ) {
+    this.maxHistory = normalizePositiveInteger(maxHistory, 1)
+  }
 
   append(message: ChatMessage): void {
     this.messages.push(message)

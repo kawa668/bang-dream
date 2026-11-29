@@ -8,6 +8,7 @@ import { ChatSessionController } from './chat/chatSessionController'
 import { handleModelReport } from './chat/modelChangeRouter'
 import { OpenAICompatibleProvider } from './chat/llmProvider'
 import { ConfigService } from './config'
+import { validateLLMSettingsSave } from './configValidation'
 import { ElectronSecretStore } from './electronSecretStore'
 import {
   selectRecentChatHistory,
@@ -200,7 +201,12 @@ function setupSttSystem(): void {
 app.whenReady().then(async () => {
   const service = new ConfigService(
     join(app.getPath('userData'), 'config.json'),
-    new ElectronSecretStore()
+    new ElectronSecretStore(),
+    {
+      onRecovery: () => {
+        queueOutputStatus('配置文件损坏，已备份原文件并恢复为默认配置')
+      }
+    }
   )
   configService = service
   const loadedConfig = await service.load()
@@ -388,7 +394,8 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('config:save', async (_event, save: LLMSettingsSave) => {
     if (!configService || !appConfig) return null
-    const nextConfig = configService.applySave(appConfig, save)
+    const validated = validateLLMSettingsSave(save)
+    const nextConfig = configService.applySave(appConfig, validated)
     await chatSessionController?.updateConfig(nextConfig)
     return appConfig ? configService.toView(appConfig) : null
   })

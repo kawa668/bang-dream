@@ -61,4 +61,15 @@ describe('ConversationManager', () => {
       { role: 'assistant', content: 'd' }
     ])
   })
+
+  it('normalizes a zero maxHistory to one instead of dropping context', () => {
+    const manager = new ConversationManager(0, 'sys')
+    manager.append({ role: 'user', content: 'hello' })
+    manager.compact()
+
+    expect(manager.payload()).toEqual([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'hello' }
+    ])
+  })
 })
