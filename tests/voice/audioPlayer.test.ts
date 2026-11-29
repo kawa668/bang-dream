@@ -40,4 +40,27 @@ describe('AudioPlayer', () => {
 
     await expect(player.enqueue('req-1', new Uint8Array([1]))).rejects.toThrow('sink down')
   })
+
+  it('rejects every queued item when stopAll is called', async () => {
+    const pending: Array<{ reject: (error: Error) => void }> = []
+    const stopped: string[] = []
+    const sink: PlaybackSink = {
+      play: () => new Promise<void>((_resolve, reject) => {
+        pending.push({ reject })
+      }),
+      stop: (_requestId, playbackId) => {
+        stopped.push(playbackId)
+        pending.shift()?.reject(new Error('语音播放已停止'))
+      }
+    }
+    const player = new AudioPlayer(sink)
+    const first = player.enqueue('req-1', new Uint8Array([1]))
+    const second = player.enqueue('req-2', new Uint8Array([2]))
+
+    player.stopAll()
+
+    await expect(first).rejects.toThrow('语音播放已停止')
+    await expect(second).rejects.toThrow('语音播放已停止')
+    expect(stopped).toHaveLength(1)
+  })
 })

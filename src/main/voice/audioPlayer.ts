@@ -34,7 +34,11 @@ export class AudioPlayer {
   }
 
   stopAll(): void {
+    const queued = this.queue
     this.queue = []
+    for (const item of queued) {
+      item.reject(new Error('语音播放已停止'))
+    }
     if (this.current) {
       const current = this.current
       this.current = null
