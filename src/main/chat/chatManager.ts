@@ -64,6 +64,10 @@ export class ChatManager {
     this.conversation.clear()
   }
 
+  snapshot(): ChatMessage[] {
+    return this.conversation.snapshot()
+  }
+
   restoreConversation(messages: ChatMessage[]): void {
     this.conversation.restore(messages)
   }

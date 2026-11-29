@@ -127,6 +127,59 @@ describe('ChatSessionController', () => {
     expect(errors).toEqual(['disk full'])
   })
 
+  it('keeps the old session usable when updateConfig provider creation fails', async () => {
+    let providers = 0
+    const events: string[] = []
+    const controller = createController({
+      createProvider: () => {
+        providers += 1
+        if (providers === 2) throw new Error('provider failed')
+        return immediateProvider('ok')
+      },
+      onChatEvent: (event) => events.push(event.type)
+    })
+
+    await controller.send('before', 'hello')
+    await expect(controller.updateConfig({
+      ...defaultTestConfig,
+      llm: { ...defaultTestConfig.llm, temperature: 0.2 }
+    })).rejects.toThrow('provider failed')
+    await controller.send('after', 'again')
+
+    expect(events).toEqual([
+      'start',
+      'delta',
+      'complete',
+      'start',
+      'delta',
+      'complete'
+    ])
+  })
+
+  it('does not commit a character switch when memory clearing fails', async () => {
+    const payloads: ChatMessage[][] = []
+    const controller = createController({
+      createProvider: () => ({
+        async *chat(messages) {
+          payloads.push(messages)
+          yield 'ok'
+        }
+      }),
+      clearMemory: async () => {
+        throw new Error('clear failed')
+      }
+    })
+
+    await controller.send('before', 'remember this')
+    const switched = await controller.switchTo('anon', 'req-switch')
+    await controller.send('after', 'hello')
+
+    expect(switched).toBe(false)
+    expect(controller.characterId).toBe('mutsumi')
+    expect(payloads.at(-1)?.some((message) => message.content === 'remember this'))
+      .toBe(true)
+  })
+
   it('updates global LLM settings without changing the current character', async () => {
     const persisted: AppConfig[] = []
     let cancelVoiceCalls = 0
@@ -153,6 +206,28 @@ describe('ChatSessionController', () => {
     expect(persisted.at(-1)?.llm.model).toBe('gpt-4o')
     expect(cancelVoiceCalls).toBe(1)
     expect(clearMemoryCalls).toBe(0)
+  })
+
+  it('preserves current conversation when LLM settings change', async () => {
+    const requests: ChatMessage[][] = []
+    const controller = createController({
+      createProvider: () => ({
+        async *chat(messages) {
+          requests.push(messages)
+          yield 'reply'
+        }
+      })
+    })
+
+    await controller.send('first', 'remember this')
+    await controller.updateConfig({
+      ...defaultTestConfig,
+      llm: { ...defaultTestConfig.llm, temperature: 0.2 }
+    })
+    await controller.send('second', 'continue')
+
+    expect(requests.at(-1)?.some((message) => message.content === 'remember this'))
+      .toBe(true)
   })
 
   it('surfaces configuration persistence failures to the caller', async () => {

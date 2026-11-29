@@ -34,6 +34,10 @@ export class ConversationManager {
     this.messages = messages.slice(-this.maxHistory)
   }
 
+  snapshot(): ChatMessage[] {
+    return this.messages.map((message) => ({ ...message }))
+  }
+
   get size(): number {
     return this.messages.length
   }

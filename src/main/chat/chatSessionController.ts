@@ -10,6 +10,7 @@ import { ChatManager } from './chatManager'
 import type { ChatEvent } from './chatManager'
 import { ConversationManager } from './conversationManager'
 import type { LLMProvider } from './llmProvider'
+import { SerialTaskQueue } from '../storage/serialJsonFile'
 
 export interface ChatSessionControllerOptions {
   config: AppConfig
@@ -41,6 +42,7 @@ export class ChatSessionController {
   private session: ChatSession
   private generation = 0
   private disposed = false
+  private readonly mutationQueue = new SerialTaskQueue()
 
   constructor(private readonly options: ChatSessionControllerOptions) {
     this.config = options.config
@@ -52,11 +54,57 @@ export class ChatSessionController {
   }
 
   async switchTo(characterId: CharacterId, requestId: string): Promise<boolean> {
-    if (this.disposed) return false
-    if (characterId === this.config.currentCharacter) return true
+    return this.mutate(async () => {
+      if (this.disposed) return false
+      if (characterId === this.config.currentCharacter) return true
 
-    const nextConfig = this.options.applyCharacter(this.config, characterId)
-    return this.replaceSession(nextConfig, requestId, true)
+      const previousConfig = this.config
+      const nextConfig = this.options.applyCharacter(previousConfig, characterId)
+      const nextGeneration = this.generation + 1
+
+      let nextSession: ChatSession
+      try {
+        nextSession = this.createSession(nextConfig, nextGeneration)
+      } catch (error) {
+        this.options.onError(requestId, errorMessage(error))
+        return false
+      }
+
+      try {
+        await this.options.persist(nextConfig)
+      } catch (error) {
+        this.options.onError(requestId, errorMessage(error))
+        return false
+      }
+
+      try {
+        await this.options.clearMemory()
+      } catch (error) {
+        const rollbackError = await this.options
+          .persist(previousConfig)
+          .then(() => null)
+          .catch((rollback) => rollback)
+        this.options.onError(
+          requestId,
+          rollbackError
+            ? `${errorMessage(error)}；回滚配置失败：${errorMessage(rollbackError)}`
+            : errorMessage(error)
+        )
+        return false
+      }
+
+      if (this.disposed) return false
+
+      this.session.chat.cancel()
+      this.options.cancelVoice()
+      this.generation = nextGeneration
+      this.config = nextConfig
+      this.session = nextSession
+      this.options.applyVoice(nextConfig.voice.selectedVoice)
+      this.options.onClear(requestId)
+      this.options.onCharacterChanged(profileForCharacter(nextConfig.currentCharacter))
+      return true
+    })
   }
 
   async switchToVoice(voiceId: VoiceId, requestId: string): Promise<boolean> {
@@ -68,37 +116,42 @@ export class ChatSessionController {
   }
 
   async updateConfig(nextConfig: AppConfig): Promise<void> {
-    if (this.disposed) throw new ChatSessionUpdateError('聊天会话已关闭')
+    await this.mutate(async () => {
+      if (this.disposed) throw new ChatSessionUpdateError('聊天会话已关闭')
 
-    const config = {
-      ...nextConfig,
-      currentCharacter: this.config.currentCharacter,
-      voice: {
-        ...nextConfig.voice,
-        selectedVoice: this.config.voice.selectedVoice
+      const config = {
+        ...nextConfig,
+        currentCharacter: this.config.currentCharacter,
+        voice: {
+          ...nextConfig.voice,
+          selectedVoice: this.config.voice.selectedVoice
+        }
       }
-    }
-    const generation = ++this.generation
-    this.session.chat.cancel()
-    this.options.cancelVoice()
+      const nextGeneration = this.generation + 1
+      const snapshot = this.session.chat.snapshot()
 
-    let nextSession: ChatSession
-    try {
-      nextSession = this.createSession(config, generation)
-    } catch (error) {
-      throw new ChatSessionUpdateError(errorMessage(error))
-    }
+      let nextSession: ChatSession
+      try {
+        nextSession = this.createSession(config, nextGeneration)
+        nextSession.chat.restoreConversation(snapshot)
+      } catch (error) {
+        throw new ChatSessionUpdateError(errorMessage(error))
+      }
 
-    try {
-      await this.options.persist(config)
-    } catch (error) {
-      throw new ChatSessionUpdateError(errorMessage(error))
-    }
+      try {
+        await this.options.persist(config)
+      } catch (error) {
+        throw new ChatSessionUpdateError(errorMessage(error))
+      }
 
-    if (this.disposed || generation !== this.generation) return
+      if (this.disposed) return
 
-    this.config = config
-    this.session = nextSession
+      this.session.chat.cancel()
+      this.options.cancelVoice()
+      this.generation = nextGeneration
+      this.config = config
+      this.session = nextSession
+    })
   }
 
   restore(messages: ChatMessage[]): void {
@@ -112,29 +165,32 @@ export class ChatSessionController {
   }
 
   async clear(requestId: string): Promise<void> {
-    if (this.disposed) return
+    await this.mutate(async () => {
+      if (this.disposed) return
 
-    const generation = this.generation + 1
-    let nextSession: ChatSession
-    try {
-      nextSession = this.createSession(this.config, generation)
-    } catch (error) {
-      this.options.onError(requestId, errorMessage(error))
-      return
-    }
+      const generation = this.generation + 1
+      let nextSession: ChatSession
+      try {
+        nextSession = this.createSession(this.config, generation)
+      } catch (error) {
+        this.options.onError(requestId, errorMessage(error))
+        return
+      }
 
-    this.session.chat.cancel()
-    this.generation = generation
-    this.session = nextSession
-    try {
-      await this.options.clearMemory()
-    } catch (error) {
-      this.options.onError(requestId, errorMessage(error))
-      return
-    }
-    if (!this.disposed && generation === this.generation) {
+      try {
+        await this.options.clearMemory()
+      } catch (error) {
+        this.options.onError(requestId, errorMessage(error))
+        return
+      }
+
+      if (this.disposed) return
+
+      this.session.chat.cancel()
+      this.generation = generation
+      this.session = nextSession
       this.options.onClear(requestId)
-    }
+    })
   }
 
   dispose(): void {
@@ -146,54 +202,8 @@ export class ChatSessionController {
     this.options.cancelVoice()
   }
 
-  private async replaceSession(
-    nextConfig: AppConfig,
-    requestId: string,
-    characterChanged: boolean
-  ): Promise<boolean> {
-    const generation = ++this.generation
-    this.session.chat.cancel()
-    this.options.cancelVoice()
-
-    let nextSession: ChatSession
-    try {
-      nextSession = this.createSession(nextConfig, generation)
-    } catch (error) {
-      if (generation === this.generation) {
-        this.options.onError(requestId, errorMessage(error))
-      }
-      return false
-    }
-
-    try {
-      await this.options.persist(nextConfig)
-    } catch (error) {
-      if (generation === this.generation) {
-        this.options.onError(requestId, errorMessage(error))
-      }
-      return false
-    }
-
-    if (this.disposed || generation !== this.generation) return false
-
-    this.config = nextConfig
-    this.session = nextSession
-
-    if (!characterChanged) return true
-
-    this.options.applyVoice(nextConfig.voice.selectedVoice)
-    try {
-      await this.options.clearMemory()
-    } catch (error) {
-      this.options.onError(requestId, errorMessage(error))
-      return false
-    }
-
-    if (this.disposed || generation !== this.generation) return false
-
-    this.options.onClear(requestId)
-    this.options.onCharacterChanged(profileForCharacter(nextConfig.currentCharacter))
-    return true
+  private mutate<T>(task: () => Promise<T>): Promise<T> {
+    return this.mutationQueue.run(task)
   }
 
   private createSession(config: AppConfig, generation: number): ChatSession {
