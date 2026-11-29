@@ -140,11 +140,24 @@ function broadcastChatEvent(event: ChatEvent): void {
 }
 
 function handleChatEvent(event: ChatEvent): void {
+  if (event.type === 'start') {
+    void memoryStore?.append({
+      role: 'user',
+      content: event.text,
+      createdAt: Date.now()
+    }).catch(writeErrorLog)
+    sendToOutput('chat:start', event)
+    return
+  }
   if (event.type === 'complete') {
     currentEmotion = detectEmotion(event.message)
     sendToOutput('chat:complete', { ...event, emotion: currentEmotion })
     sendToOutput('ai:expression', { emotion: currentEmotion })
-    void memoryStore?.append({ role: 'assistant', content: event.message, createdAt: Date.now() })
+    void memoryStore?.append({
+      role: 'assistant',
+      content: event.message,
+      createdAt: Date.now()
+    }).catch(writeErrorLog)
     void voiceManager?.speak(event.message, event.requestId)
   } else {
     broadcastChatEvent(event)
@@ -311,8 +324,7 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.on('chat:send', (_event, payload: { requestId: string; text: string }) => {
-    if (!payload?.requestId) return
-    void memoryStore?.append({ role: 'user', content: payload.text.trim(), createdAt: Date.now() })
+    if (!payload?.requestId || typeof payload.text !== 'string') return
     void chatSessionController?.send(payload.requestId, payload.text)
   })
 

@@ -61,8 +61,8 @@ const api = {
     ipcRenderer.send('chat:clear', { requestId })
   },
   getChatHistory: (): Promise<ChatHistoryEntry[]> => ipcRenderer.invoke('chat:history'),
-  onChatStart: (callback: (event: { requestId: RequestId }) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, payload: { requestId: RequestId }): void => callback(payload)
+  onChatStart: (callback: (event: { requestId: RequestId; text: string }) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { requestId: RequestId; text: string }): void => callback(payload)
     ipcRenderer.on('chat:start', listener)
     return () => ipcRenderer.removeListener('chat:start', listener)
   },

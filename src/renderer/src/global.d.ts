@@ -30,7 +30,7 @@ declare global {
       sendChatMessage: (requestId: RequestId, text: string) => void
       clearChat: (requestId: RequestId) => void
       getChatHistory: () => Promise<ChatHistoryEntry[]>
-      onChatStart: (callback: (event: { requestId: RequestId }) => void) => () => void
+      onChatStart: (callback: (event: { requestId: RequestId; text: string }) => void) => () => void
       onChatDelta: (callback: (event: { requestId: RequestId; delta: string }) => void) => () => void
       onChatComplete: (callback: (event: { requestId: RequestId; message: string; emotion?: string }) => void) => () => void
       onChatError: (callback: (event: { requestId: RequestId; message: string }) => void) => () => void

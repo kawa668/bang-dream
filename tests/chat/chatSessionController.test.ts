@@ -355,7 +355,7 @@ describe('ChatSessionController', () => {
     await pending
 
     expect(requestAborted).toBe(true)
-    expect(events).toEqual([{ type: 'start', requestId: 'req-old' }])
+    expect(events).toEqual([{ type: 'start', requestId: 'req-old', text: 'hello' }])
   })
 
   it('isolates a cleared stream that ignores cancellation and uses a new generation', async () => {
@@ -392,8 +392,8 @@ describe('ChatSessionController', () => {
 
     expect(requestAborted).toBe(true)
     expect(events).toEqual([
-      { type: 'start', requestId: 'req-old' },
-      { type: 'start', requestId: 'req-new' },
+      { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'start', requestId: 'req-new', text: 'hello' },
       { type: 'delta', requestId: 'req-new', delta: 'fresh reply' },
       { type: 'complete', requestId: 'req-new', message: 'fresh reply' }
     ])

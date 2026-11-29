@@ -20,7 +20,11 @@ const STT_STATE_LABELS: Record<string, string> = {
 }
 
 export class ChatPanel {
-  private assistantContent: HTMLDivElement | null = null
+  private readonly assistantBubbles = new Map<string, HTMLDivElement>()
+  private readonly unsubscribers: Array<() => void> = []
+  private activeRequestId: string | null = null
+  private historyLoaded = false
+  private historyReady: Promise<void>
   private mediaRecorder: MediaRecorder | null = null
   private recordingStream: MediaStream | null = null
   private sttChunks: Blob[] = []
@@ -30,8 +34,9 @@ export class ChatPanel {
     private readonly options: ChatPanelOptions
   ) {
     this.renderShell()
+    this.setSending(true)
+    this.historyReady = this.loadHistory()
     this.bindEvents()
-    void this.loadHistory()
   }
 
   setCurrentModel(model: OutfitId): void {
@@ -43,8 +48,15 @@ export class ChatPanel {
 
   clear(): void {
     this.require<HTMLElement>('#chat-messages').innerHTML = ''
-    this.assistantContent = null
+    this.assistantBubbles.clear()
+    this.activeRequestId = null
+    this.setChatStatus('')
+    this.updateSendingState()
     this.updateEmptyState()
+  }
+
+  destroy(): void {
+    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
   }
 
   private renderShell(): void {
@@ -73,6 +85,9 @@ export class ChatPanel {
     } catch (error) {
       this.setChatStatus(error instanceof Error ? error.message : String(error))
       this.updateEmptyState()
+    } finally {
+      this.historyLoaded = true
+      this.updateSendingState()
     }
   }
 
@@ -141,7 +156,6 @@ export class ChatPanel {
     })
     this.require<HTMLButtonElement>('#chat-clear').addEventListener('click', () => {
       window.api.clearChat(createRequestId('chat-clear'))
-      this.clear()
     })
 
     const mic = this.require<HTMLButtonElement>('#stt-button')
@@ -152,59 +166,113 @@ export class ChatPanel {
     mic.addEventListener('pointerup', () => this.stopRecording())
     mic.addEventListener('pointerleave', () => this.stopRecording())
 
-    window.api.onChatStart(() => {
-      const message = this.appendMessage('assistant', '')
-      this.assistantContent = message.querySelector<HTMLDivElement>('.chat-content')
-      this.setChatStatus('正在回复...')
-    })
-    window.api.onChatDelta((event) => {
-      if (!this.assistantContent) return
-      this.assistantContent.textContent += event.delta
-      const messages = this.require<HTMLElement>('#chat-messages')
-      messages.scrollTop = messages.scrollHeight
-    })
-    window.api.onChatComplete((event) => {
-      if (this.assistantContent) this.assistantContent.textContent = event.message
-      this.assistantContent = null
-      this.setChatStatus('')
-    })
-    window.api.onChatError((event) => {
-      if (this.assistantContent) {
-        this.assistantContent.textContent += `\n[${event.message}]`
-      } else {
-        this.appendMessage('system', event.message)
-      }
-      this.assistantContent = null
-      this.setChatStatus('')
-    })
-    window.api.onChatClear(() => this.clear())
-    window.api.onSttState((message) => {
+    this.unsubscribers.push(
+      window.api.onChatStart((event) => {
+        void this.historyReady.then(() => this.handleChatStart(event))
+      }),
+      window.api.onChatDelta((event) => {
+        void this.historyReady.then(() => this.handleChatDelta(event))
+      }),
+      window.api.onChatComplete((event) => {
+        void this.historyReady.then(() => this.handleChatComplete(event))
+      }),
+      window.api.onChatError((event) => {
+        void this.historyReady.then(() => this.handleChatError(event))
+      }),
+      window.api.onChatClear(() => {
+        void this.historyReady.then(() => this.clear())
+      })
+    )
+    this.unsubscribers.push(window.api.onSttState((message) => {
       const label = STT_STATE_LABELS[message.state.runtimeState] ?? message.state.runtimeState
       this.setSttStatus(
         message.state.message && message.state.runtimeState === 'error'
           ? `${label}：${message.state.message}`
           : label
       )
-    })
-    window.api.onSttResult((event) => {
+    }))
+    this.unsubscribers.push(window.api.onSttResult((event) => {
       const input = this.require<HTMLInputElement>('#chat-input')
       if (this.options.isVoiceConversationEnabled()) {
         input.value = ''
-        window.api.sendChatMessage(createRequestId('chat'), event.text)
+        void this.historyReady.then(() => this.sendText(event.text))
       } else {
         input.value = event.text
         input.focus()
       }
-    })
+    }))
   }
 
   private async sendMessage(): Promise<void> {
+    await this.historyReady
     const input = this.require<HTMLInputElement>('#chat-input')
     const text = input.value.trim()
     if (!text) return
-    this.appendMessage('user', text)
     input.value = ''
-    window.api.sendChatMessage(createRequestId('chat'), text)
+    this.sendText(text)
+  }
+
+  private sendText(text: string): void {
+    const content = text.trim()
+    if (!content) return
+    const requestId = createRequestId('chat')
+    this.activeRequestId = requestId
+    this.updateSendingState()
+    window.api.sendChatMessage(requestId, content)
+  }
+
+  private handleChatStart(event: { requestId: string; text: string }): void {
+    this.appendMessage('user', event.text)
+    const message = this.appendMessage('assistant', '')
+    const content = message.querySelector<HTMLDivElement>('.chat-content')
+    if (content) this.assistantBubbles.set(event.requestId, content)
+    this.activeRequestId = event.requestId
+    this.setChatStatus('正在回复...')
+    this.updateSendingState()
+  }
+
+  private handleChatDelta(event: { requestId: string; delta: string }): void {
+    const content = this.assistantBubbles.get(event.requestId)
+    if (!content) return
+    content.textContent += event.delta
+    const messages = this.require<HTMLElement>('#chat-messages')
+    messages.scrollTop = messages.scrollHeight
+  }
+
+  private handleChatComplete(event: { requestId: string; message: string }): void {
+    const content = this.assistantBubbles.get(event.requestId)
+    if (!content) return
+    content.textContent = event.message
+    this.assistantBubbles.delete(event.requestId)
+    if (this.activeRequestId === event.requestId) {
+      this.activeRequestId = null
+      this.setChatStatus('')
+      this.updateSendingState()
+    }
+  }
+
+  private handleChatError(event: { requestId: string; message: string }): void {
+    const content = this.assistantBubbles.get(event.requestId)
+    if (content) {
+      content.textContent += `\n[${event.message}]`
+      this.assistantBubbles.delete(event.requestId)
+    } else {
+      this.appendMessage('system', event.message)
+    }
+    if (this.activeRequestId === event.requestId) {
+      this.activeRequestId = null
+      this.setChatStatus('')
+      this.updateSendingState()
+    }
+  }
+
+  private updateSendingState(): void {
+    this.setSending(!this.historyLoaded || this.activeRequestId !== null)
+  }
+
+  private setSending(active: boolean): void {
+    this.require<HTMLButtonElement>('#chat-send').disabled = active
+    this.require<HTMLInputElement>('#chat-input').disabled = active
   }
 
   private async startRecording(): Promise<void> {

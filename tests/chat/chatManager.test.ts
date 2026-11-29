@@ -28,7 +28,7 @@ describe('ChatManager', () => {
     await chat.sendUserMessage('req-1', ' 在吗 ')
 
     expect(events).toEqual([
-      { type: 'start', requestId: 'req-1' },
+      { type: 'start', requestId: 'req-1', text: '在吗' },
       { type: 'delta', requestId: 'req-1', delta: '你' },
       { type: 'delta', requestId: 'req-1', delta: '好' },
       { type: 'complete', requestId: 'req-1', message: '你好' }
@@ -51,7 +51,7 @@ describe('ChatManager', () => {
     await chat.sendUserMessage('req-1', 'hi')
 
     expect(events).toEqual([
-      { type: 'start', requestId: 'req-1' },
+      { type: 'start', requestId: 'req-1', text: 'hi' },
       { type: 'error', requestId: 'req-1', message: 'relay down' }
     ])
     expect(conversation.payload().map((message) => message.content)).toEqual(['sys', 'hi'])
@@ -91,7 +91,7 @@ describe('ChatManager', () => {
     await second
 
     expect(events).toEqual([
-      { type: 'start', requestId: 'req-1' },
+      { type: 'start', requestId: 'req-1', text: 'first' },
       { type: 'error', requestId: 'req-2', message: '上一条消息还在回复中，请稍候' },
       { type: 'delta', requestId: 'req-1', delta: 'ok' },
       { type: 'complete', requestId: 'req-1', message: 'ok' }
@@ -123,6 +123,6 @@ describe('ChatManager', () => {
     chat.cancel()
     await pending
 
-    expect(events).toEqual([{ type: 'start', requestId: 'req-1' }])
+    expect(events).toEqual([{ type: 'start', requestId: 'req-1', text: 'hello' }])
   })
 })

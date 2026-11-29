@@ -3,7 +3,7 @@ import { LLMRequestCancelledError, type LLMProvider } from './llmProvider'
 import type { ChatMessage } from '../../shared/chat'
 
 export type ChatEvent =
-  | { type: 'start'; requestId: string }
+  | { type: 'start'; requestId: string; text: string }
   | { type: 'delta'; requestId: string; delta: string }
   | { type: 'complete'; requestId: string; message: string }
   | { type: 'error'; requestId: string; message: string }
@@ -33,7 +33,7 @@ export class ChatManager {
     let full = ''
     try {
       this.conversation.append({ role: 'user', content })
-      this.emit({ type: 'start', requestId })
+      this.emit({ type: 'start', requestId, text: content })
       for await (const delta of this.provider.chat(
         this.conversation.payload(),
         controller.signal
