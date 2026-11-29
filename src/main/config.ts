@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type {
   AppConfig,
   LLMConfig,
@@ -16,6 +15,7 @@ import {
   profileForCharacter
 } from '../shared/characterProfiles'
 import type { CharacterId } from '../shared/characterProfiles'
+import { SerialTaskQueue, writeJsonAtomic } from './storage/serialJsonFile'
 
 const LEGACY_MODEL_IDS: Record<string, string> = {
   'deepseek v4flash': 'deepseek-v4-flash'
@@ -154,6 +154,8 @@ function createSessionId(): string {
 }
 
 export class ConfigService {
+  private readonly writeQueue = new SerialTaskQueue()
+
   constructor(
     private readonly filePath: string,
     private readonly secretStore: SecretStore
@@ -173,8 +175,8 @@ export class ConfigService {
   }
 
   async save(config: AppConfig): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true })
-    await writeFile(this.filePath, JSON.stringify(config, null, 2), 'utf8')
+    const snapshot = structuredClone(config)
+    await this.writeQueue.run(() => writeJsonAtomic(this.filePath, snapshot))
   }
 
   setApiKey(config: AppConfig, plainKey: string): AppConfig {

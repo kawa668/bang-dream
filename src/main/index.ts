@@ -59,6 +59,7 @@ let audioSink: ElectronAudioSink | null = null
 let memoryStore: JSONMemoryStore | null = null
 let currentEmotion: string | null = null
 let quitting = false
+const pendingStatusMessages: string[] = []
 
 function resolveAppIcon(): string | undefined {
   const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
@@ -72,6 +73,16 @@ function resolveAppIcon(): string | undefined {
 function sendToOutput(channel: string, payload?: unknown): void {
   if (!outputWindow || outputWindow.isDestroyed()) return
   outputWindow.webContents.send(channel, payload)
+}
+
+function queueOutputStatus(message: string): void {
+  pendingStatusMessages.push(message)
+}
+
+function flushPendingStatusMessages(): void {
+  for (const message of pendingStatusMessages.splice(0)) {
+    sendToOutput('app:status', message)
+  }
 }
 
 function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): void {
@@ -101,6 +112,7 @@ function createOutputWindow(): BrowserWindow {
   })
   outputWindow = win
   resetOutputInteractionState(win)
+  win.webContents.on('did-finish-load', flushPendingStatusMessages)
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) win.loadURL(devUrl)
@@ -199,7 +211,14 @@ app.whenReady().then(async () => {
   setupVoiceSystem()
   setupSttSystem()
 
-  const store = new JSONMemoryStore(join(app.getPath('userData'), 'memory.json'))
+  const store = new JSONMemoryStore(
+    join(app.getPath('userData'), 'memory.json'),
+    {
+      onRecovery: () => {
+        queueOutputStatus('聊天历史文件损坏，已备份原文件并恢复为空历史')
+      }
+    }
+  )
   memoryStore = store
   chatSessionController = new ChatSessionController({
     config: loadedConfig,

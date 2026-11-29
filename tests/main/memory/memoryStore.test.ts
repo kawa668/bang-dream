@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -36,13 +36,37 @@ describe('JSONMemoryStore', () => {
   })
 
   it('returns empty for corrupted file content', async () => {
-    const store = new JSONMemoryStore(file)
-    await import('node:fs/promises').then((fs) =>
-      fs.mkdir(dir, { recursive: true })
-    )
-    await import('node:fs/promises').then((fs) =>
-      fs.writeFile(file, 'not-json', 'utf8')
-    )
+    const recovered: string[] = []
+    const store = new JSONMemoryStore(file, {
+      onRecovery: (backupPath) => recovered.push(backupPath)
+    })
+    await writeFile(file, 'not-json', 'utf8')
+
     await expect(store.load()).resolves.toEqual([])
+    expect(recovered).toHaveLength(1)
+    expect(await readFile(recovered[0], 'utf8')).toBe('not-json')
+  })
+
+  it('keeps both entries when appends start concurrently', async () => {
+    const store = new JSONMemoryStore(file)
+
+    await Promise.all([
+      store.append({ role: 'user', content: 'u', createdAt: 1 }),
+      store.append({ role: 'assistant', content: 'a', createdAt: 2 })
+    ])
+
+    expect((await store.load()).map((entry) => entry.content)).toEqual(['u', 'a'])
+  })
+
+  it('does not resurrect entries when clear races with append', async () => {
+    const store = new JSONMemoryStore(file)
+    await store.append({ role: 'user', content: 'old', createdAt: 1 })
+
+    await Promise.all([
+      store.append({ role: 'user', content: 'new', createdAt: 2 }),
+      store.clear()
+    ])
+
+    expect((await store.load()).map((entry) => entry.content)).toEqual([])
   })
 })
