@@ -16,7 +16,7 @@ declare global {
       onStatus: (callback: (status: string) => void) => () => void
       playAction: (action: string) => void
       onActionPlay: (callback: (action: string) => void) => () => void
-      reportModel: (id: OutfitId) => void
+      reportModel: (id: OutfitId, initial?: boolean) => void
       requestModelSwitch: (id: OutfitId) => void
       reportModelBounds: (bounds: { x: number; y: number; width: number; height: number }) => void
       reportPanelBounds: (bounds: {

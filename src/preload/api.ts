@@ -31,8 +31,8 @@ const api = {
     ipcRenderer.on('action:play', listener)
     return () => ipcRenderer.removeListener('action:play', listener)
   },
-  reportModel: (id: OutfitId): void => {
-    ipcRenderer.send('model:changed', id)
+  reportModel: (id: OutfitId, initial = false): void => {
+    ipcRenderer.send('model:changed', { id, initial })
   },
   requestModelSwitch: (id: OutfitId): void => {
     ipcRenderer.send('model:switch-request', id)

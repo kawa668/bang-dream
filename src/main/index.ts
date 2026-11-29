@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
 import type { ChatEvent } from './chat/chatManager'
 import { ChatSessionController } from './chat/chatSessionController'
+import { handleModelReport } from './chat/modelChangeRouter'
 import { OpenAICompatibleProvider } from './chat/llmProvider'
 import { ConfigService } from './config'
 import { ElectronSecretStore } from './electronSecretStore'
@@ -250,12 +251,13 @@ app.whenReady().then(async () => {
     sendToOutput('action:play', action)
   })
 
-  ipcMain.on('model:changed', (_event, id: string) => {
-    void chatSessionController
-      ?.switchToModel(id, createRequestId('model-change'))
-      .then((switched) => {
-        if (switched) voiceManager?.trackModel(id)
-      })
+  ipcMain.on('model:changed', (_event, payload: { id?: string; initial?: boolean }) => {
+    if (!payload || typeof payload.id !== 'string') return
+    void handleModelReport(
+      { id: payload.id, initial: payload.initial },
+      chatSessionController!,
+      { trackModel: (id) => voiceManager?.trackModel(id) }
+    ).catch(writeErrorLog)
   })
 
   ipcMain.on('model:switch-request', (_event, id: string) => {

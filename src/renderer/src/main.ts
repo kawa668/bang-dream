@@ -3,6 +3,9 @@ import { pickExpressionAction } from '../../shared/emotion'
 import type { Emotion } from '../../shared/emotion'
 import { Live2DRenderer } from './live2d'
 import { ModelManager } from './modelManager'
+import { loadModelPreference, saveModelPreference } from './modelPreference'
+import { modelShortcutIndex } from './keyboardShortcuts'
+import { getPanelSizeStorage } from './panelSize'
 import { ControlPanel } from './controlPanel'
 import { ChatPanel } from './chatPanel'
 import { VoicePanel } from './voicePanel'
@@ -19,7 +22,7 @@ async function main(): Promise<void> {
 
   const renderer = new Live2DRenderer(canvas)
   const modelManager = new ModelManager(renderer)
-  await modelManager.init()
+  await modelManager.init(loadModelPreference())
 
   const panelRoot = document.querySelector<HTMLElement>('#control-panel')
   const chatRoot = document.querySelector<HTMLElement>('#panel-chat')
@@ -63,7 +66,8 @@ async function main(): Promise<void> {
   const switchModel = (id: OutfitId): void => {
     void modelManager.switchModel(id)
       .then(async () => {
-        window.api.reportModel(id)
+        saveModelPreference(getPanelSizeStorage(), id)
+        window.api.reportModel(id, false)
         panel.setModelLabel(id)
         chatPanel.setCurrentModel(id)
         await characterPanel.setCurrentModel(id)
@@ -72,8 +76,9 @@ async function main(): Promise<void> {
   }
 
   window.addEventListener('keydown', (event) => {
-    const index = ['1', '2', '3', '4'].indexOf(event.key)
-    if (index >= 0) switchModel(localShortcutIds[index])
+    const index = modelShortcutIndex(event.key, event.target as HTMLElement | null)
+    if (index === null) return
+    switchModel(localShortcutIds[index])
   })
 
   window.api.onModelSwitch((id) => {
@@ -139,11 +144,12 @@ async function main(): Promise<void> {
   }
 
   const initialModel = modelManager.getCurrent() ?? 'casual'
+  saveModelPreference(getPanelSizeStorage(), initialModel)
   panel.setModelLabel(initialModel)
   chatPanel.setCurrentModel(initialModel)
   void characterPanel.setCurrentModel(initialModel)
   window.api.reportStatus('随机动作模式')
-  window.api.reportModel(initialModel)
+  window.api.reportModel(initialModel, true)
 }
 
 main().catch((error) => {

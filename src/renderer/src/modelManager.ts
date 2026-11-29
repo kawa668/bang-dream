@@ -8,10 +8,14 @@ export class ModelManager {
 
   constructor(private readonly renderer: Live2DRenderer) {}
 
-  async init(): Promise<void> {
+  async init(preferredId: OutfitId | null = null): Promise<void> {
     const models = await fetchModelManifest()
     for (const model of models) this.descriptors.set(model.id, model)
-    if (this.current === null) await this.switchModel('casual')
+    if (this.current !== null) return
+    const initial = preferredId && this.descriptors.has(preferredId)
+      ? preferredId
+      : 'casual'
+    await this.switchModel(initial)
   }
 
   async switchModel(id: OutfitId): Promise<void> {
