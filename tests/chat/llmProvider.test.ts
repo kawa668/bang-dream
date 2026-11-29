@@ -40,6 +40,26 @@ afterEach(() => {
 })
 
 describe('OpenAICompatibleProvider', () => {
+  it('reports missing API configuration before attempting a request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: '   ',
+      apiKey: '',
+      model: 'deepseek-v4-flash',
+      sessionId: 'ses_test-session',
+      temperature: 0.8,
+      timeoutMs: 5000
+    })
+
+    await expect(async () => {
+      for await (const _chunk of provider.chat(messages)) {
+        // consume stream
+      }
+    }).rejects.toThrow('请先在“AI”页签填写 Base URL 和模型名；如服务需要鉴权，再填写 API Key。')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('sends an OpenAI-compatible chat completions request', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse('你好'))
     vi.stubGlobal('fetch', fetchMock)

@@ -24,7 +24,11 @@ export class OpenAICompatibleProvider implements LLMProvider {
   constructor(private readonly options: LLMProviderOptions) {}
 
   async *chat(messages: ChatMessage[], externalSignal?: AbortSignal): AsyncIterable<string> {
-    const url = `${this.options.baseUrl.replace(/\/+$/, '')}/chat/completions`
+    const baseUrl = this.options.baseUrl.trim()
+    if (!baseUrl) {
+      throw new Error('请先在“AI”页签填写 Base URL 和模型名；如服务需要鉴权，再填写 API Key。')
+    }
+    const url = `${baseUrl.replace(/\/+$/, '')}/chat/completions`
     const controller = new AbortController()
     let timedOut = false
     const timer = setTimeout(() => {
