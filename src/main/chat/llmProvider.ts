@@ -71,6 +71,25 @@ export class OpenAICompatibleProvider implements LLMProvider {
       const decoder = new TextDecoder()
       let buffer = ''
       let finished = false
+      const parseLine = (line: string): string | null => {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) return null
+        const data = trimmed.slice(5).trim()
+        if (!data || data === '[DONE]') return null
+        try {
+          const parsed = JSON.parse(data) as {
+            choices?: Array<{
+              delta?: { content?: string }
+              message?: { content?: string }
+            }>
+          }
+          return parsed.choices?.[0]?.delta?.content
+            ?? parsed.choices?.[0]?.message?.content
+            ?? null
+        } catch {
+          throw new Error('LLM 返回了无法解析的 SSE 数据')
+        }
+      }
 
       while (!finished) {
         const result = await reader.read()
@@ -79,31 +98,24 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
         let newlineIndex = buffer.indexOf('\n')
         while (newlineIndex >= 0) {
-          const line = buffer.slice(0, newlineIndex).trim()
+          const line = buffer.slice(0, newlineIndex)
           buffer = buffer.slice(newlineIndex + 1)
 
-          if (line.startsWith('data:')) {
-            const data = line.slice(5).trim()
-            if (data === '[DONE]') {
-              finished = true
-              break
-            }
-            try {
-              const parsed = JSON.parse(data) as {
-                choices?: Array<{
-                  delta?: { content?: string }
-                  message?: { content?: string }
-                }>
-              }
-              const content = parsed.choices?.[0]?.delta?.content
-                ?? parsed.choices?.[0]?.message?.content
-              if (typeof content === 'string' && content.length > 0) yield content
-            } catch {
-              // 忽略 keep-alive 或格式不完整的数据行
-            }
+          if (line.trim() === 'data: [DONE]') {
+            finished = true
+            break
           }
+          const content = parseLine(line)
+          if (content) yield content
 
           newlineIndex = buffer.indexOf('\n')
+        }
+      }
+      if (!finished) {
+        buffer += decoder.decode()
+        for (const line of buffer.split('\n')) {
+          const content = parseLine(line)
+          if (content) yield content
         }
       }
     } catch (error) {

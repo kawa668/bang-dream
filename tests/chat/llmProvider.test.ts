@@ -16,6 +16,16 @@ function streamResponse(chunks: string[]): Response {
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
+function byteStreamResponse(chunks: Uint8Array[]): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk)
+      controller.close()
+    }
+  })
+  return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
 function jsonResponse(content: string): Response {
   return new Response(
     JSON.stringify({ choices: [{ message: { content } }] }),
@@ -82,6 +92,49 @@ describe('OpenAICompatibleProvider', () => {
     for await (const chunk of provider.chat(messages)) chunks.push(chunk)
 
     expect(chunks).toEqual(['你', '好'])
+  })
+
+  it('parses a final data event without a trailing newline', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(streamResponse([
+      'data: {"choices":[{"delta":{"content":"你"}}]}'
+    ])))
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example.com',
+      apiKey: 'secret',
+      model: 'deepseek-v4-flash',
+      sessionId: 'ses_test-session',
+      temperature: 0.8,
+      timeoutMs: 5000
+    })
+
+    const chunks: string[] = []
+    for await (const chunk of provider.chat(messages)) chunks.push(chunk)
+
+    expect(chunks).toEqual(['你'])
+  })
+
+  it('decodes an SSE event split inside a UTF-8 character', async () => {
+    const bytes = new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"content":"你"}}]}\n\n'
+    )
+    const splitAt = bytes.indexOf(0xe4) + 1
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(byteStreamResponse([
+      bytes.slice(0, splitAt),
+      bytes.slice(splitAt)
+    ])))
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example.com',
+      apiKey: 'secret',
+      model: 'deepseek-v4-flash',
+      sessionId: 'ses_test-session',
+      temperature: 0.8,
+      timeoutMs: 5000
+    })
+
+    const chunks: string[] = []
+    for await (const chunk of provider.chat(messages)) chunks.push(chunk)
+
+    expect(chunks).toEqual(['你'])
   })
 
   it('throws on HTTP errors', async () => {
