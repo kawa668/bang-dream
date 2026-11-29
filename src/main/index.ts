@@ -1,7 +1,37 @@
 import { appendFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
+import type { ChatEvent } from './chat/chatManager'
+import { ChatSessionController } from './chat/chatSessionController'
+import { OpenAICompatibleProvider } from './chat/llmProvider'
+import { ConfigService } from './config'
+import { ElectronSecretStore } from './electronSecretStore'
+import {
+  selectRecentChatHistory,
+  type AppConfig,
+  type LLMSettingsSave
+} from '../shared/chat'
+import { createRequestId } from '../shared/requestId'
+import type { SttStateMessage, VoiceId, VoiceStateMessage } from '../shared/voice'
+import { isVoiceId } from '../shared/voice'
+import { detectEmotion } from '../shared/emotion'
+import { GPTSoVITSProvider } from './voice/gptSoVITSProvider'
+import { FasterWhisperProvider } from './voice/fasterWhisperProvider'
+import { TTSManager } from './voice/ttsManager'
+import { STTManager } from './voice/sttManager'
+import { JSONMemoryStore } from './memory/memoryStore'
+import { ElectronVoiceProcessLauncher } from './voice/electronVoiceProcessLauncher'
+import { ElectronSttProcessLauncher } from './voice/electronSttProcessLauncher'
+import { buildVoiceCatalog } from './voice/voiceCatalog'
+import { AudioPlayer } from './voice/audioPlayer'
+import { ElectronAudioSink } from './voice/electronAudioSink'
+import {
+  resetWindowInteractionState,
+  shouldInterceptCursor,
+  type WindowInteractionState
+} from './windowInteraction'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -11,15 +41,46 @@ const SHORTCUTS: Array<[string, string]> = [
 ]
 
 let outputWindow: BrowserWindow | null = null
-let controlWindow: BrowserWindow | null = null
-let modelBounds: { x: number; y: number; width: number; height: number } | null = null
-let isDragging = false
-let isMenuOpen = false
-let mouseInterceptEnabled = false
+const interactionState: WindowInteractionState = {
+  modelBounds: null,
+  panelBounds: null,
+  dragging: false,
+  panelInteracting: false,
+  mouseInterceptEnabled: false
+}
+let chatSessionController: ChatSessionController | null = null
+let configService: ConfigService | null = null
+let appConfig: AppConfig | null = null
+let voiceManager: TTSManager | null = null
+let sttManager: STTManager | null = null
+let audioPlayer: AudioPlayer | null = null
+let audioSink: ElectronAudioSink | null = null
+let memoryStore: JSONMemoryStore | null = null
+let currentEmotion: string | null = null
+let quitting = false
+
+function resolveAppIcon(): string | undefined {
+  const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+  const candidates = [
+    join(app.getAppPath(), 'resources', name),
+    join(__dirname, '../../resources', name)
+  ]
+  return candidates.find((candidate) => existsSync(candidate))
+}
+
+function sendToOutput(channel: string, payload?: unknown): void {
+  if (!outputWindow || outputWindow.isDestroyed()) return
+  outputWindow.webContents.send(channel, payload)
+}
+
+function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): void {
+  resetWindowInteractionState(interactionState, win)
+}
 
 function createOutputWindow(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay()
-  outputWindow = new BrowserWindow({
+  const icon = resolveAppIcon()
+  const win = new BrowserWindow({
     x: workArea.x,
     y: workArea.y,
     width: workArea.width,
@@ -30,100 +91,308 @@ function createOutputWindow(): BrowserWindow {
     hasShadow: false,
     resizable: false,
     alwaysOnTop: true,
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false
     }
   })
-  outputWindow.setIgnoreMouseEvents(true)
+  outputWindow = win
+  resetOutputInteractionState(win)
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) outputWindow.loadURL(devUrl)
-  else outputWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  outputWindow.on('closed', () => { outputWindow = null })
-  return outputWindow
-}
-
-function createControlWindow(): BrowserWindow {
-  controlWindow = new BrowserWindow({
-    width: 320,
-    height: 420,
-    title: '控制台',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+  if (devUrl) win.loadURL(devUrl)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  win.on('closed', () => {
+    resetOutputInteractionState(win)
+    if (outputWindow === win) outputWindow = null
   })
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) controlWindow.loadURL(`${devUrl}/control.html`)
-  else controlWindow.loadFile(join(__dirname, '../renderer/control.html'))
-  controlWindow.on('closed', () => { controlWindow = null })
-  return controlWindow
+  win.webContents.on('render-process-gone', () => {
+    resetOutputInteractionState(win)
+  })
+  return win
 }
 
 const writeErrorLog = (error: unknown): void => {
   appendFile(join(app.getPath('userData'), 'live2d-error.log'), `${new Date().toISOString()} ${error instanceof Error ? error.stack : String(error)}\n`).catch(() => {})
 }
 
-app.whenReady().then(() => {
+function broadcastChatEvent(event: ChatEvent): void {
+  if (event.type === 'start') sendToOutput('chat:start', event)
+  if (event.type === 'delta') sendToOutput('chat:delta', event)
+  if (event.type === 'complete') sendToOutput('chat:complete', event)
+  if (event.type === 'error') sendToOutput('chat:error', event)
+}
+
+function handleChatEvent(event: ChatEvent): void {
+  if (event.type === 'complete') {
+    currentEmotion = detectEmotion(event.message)
+    sendToOutput('chat:complete', { ...event, emotion: currentEmotion })
+    sendToOutput('ai:expression', { emotion: currentEmotion })
+    void memoryStore?.append({ role: 'assistant', content: event.message, createdAt: Date.now() })
+    void voiceManager?.speak(event.message, event.requestId)
+  } else {
+    broadcastChatEvent(event)
+  }
+}
+
+function setupVoiceSystem(): void {
+  if (!configService || !appConfig) return
+  const sink = new ElectronAudioSink(() => outputWindow)
+  audioSink = sink
+  const player = new AudioPlayer(sink)
+  audioPlayer = player
+  voiceManager = new TTSManager({
+    voiceConfig: appConfig.voice,
+    catalog: buildVoiceCatalog({
+      gptSovitsDir: appConfig.voice.gptSovitsDir,
+      trainingAudioDir: appConfig.voice.trainingAudioDir
+    }),
+    provider: new GPTSoVITSProvider({ endpoint: appConfig.voice.ttsEndpoint }),
+    launcher: new ElectronVoiceProcessLauncher(),
+    persist: (changes) => {
+      if (!configService || !appConfig) return
+      appConfig = configService.applyVoiceConfig(appConfig, changes)
+      void configService.save(appConfig).catch(() => {})
+    },
+    onState: (message: VoiceStateMessage) => {
+      sendToOutput('voice:state', message)
+    },
+    play: (requestId, audio) => player.enqueue(requestId, audio),
+    stopPlayback: () => player.stopAll()
+  })
+}
+
+function setupSttSystem(): void {
+  if (!appConfig) return
+  sttManager = new STTManager({
+    endpoint: appConfig.voice.sttEndpoint,
+    gptSovitsDir: appConfig.voice.gptSovitsDir,
+    model: appConfig.voice.whisperModel,
+    precision: appConfig.voice.sttPrecision,
+    timeoutMs: appConfig.voice.sttTimeoutMs,
+    scriptPath: join(app.getAppPath(), 'scripts', 'asr_api.py'),
+    launcher: new ElectronSttProcessLauncher(),
+    provider: new FasterWhisperProvider({ endpoint: appConfig.voice.sttEndpoint }),
+    onState: (message: SttStateMessage) => {
+      sendToOutput('stt:state', message)
+    },
+    onResult: (requestId, text) => {
+      sendToOutput('stt:result', { requestId, text })
+    }
+  })
+}
+
+app.whenReady().then(async () => {
+  const service = new ConfigService(
+    join(app.getPath('userData'), 'config.json'),
+    new ElectronSecretStore()
+  )
+  configService = service
+  const loadedConfig = await service.load()
+  appConfig = loadedConfig
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'media')
+  })
+  setupVoiceSystem()
+  setupSttSystem()
+
+  const store = new JSONMemoryStore(join(app.getPath('userData'), 'memory.json'))
+  memoryStore = store
+  chatSessionController = new ChatSessionController({
+    config: loadedConfig,
+    applyCharacter: (config, characterId) => service.applyCharacter(config, characterId),
+    persist: async (config) => {
+      await service.save(config)
+      appConfig = config
+    },
+    createProvider: (config) => new OpenAICompatibleProvider({
+      baseUrl: config.llm.baseUrl,
+      apiKey: service.getApiKey(config),
+      sessionId: config.llm.sessionId,
+      model: config.llm.model,
+      temperature: config.llm.temperature,
+      timeoutMs: config.llm.timeoutMs
+    }),
+    cancelVoice: () => {
+      voiceManager?.cancelSpeech()
+      audioPlayer?.stopAll()
+    },
+    applyVoice: (voiceId) => voiceManager?.setVoice(voiceId),
+    clearMemory: () => store.clear(),
+    onChatEvent: handleChatEvent,
+    onClear: (requestId) => {
+      sendToOutput('chat:clear', { requestId })
+    },
+    onCharacterChanged: (character) => {
+      sendToOutput('character:changed', {
+        id: character.id,
+        name: character.name
+      })
+    },
+    onError: (requestId, message) => {
+      sendToOutput('chat:error', { requestId, message })
+    }
+  })
+  const past = await store.load()
+  if (past.length > 0) {
+    chatSessionController.restore(past.map(({ role, content }) => ({ role, content })))
+  }
+
   createOutputWindow()
-  createControlWindow()
 
   ipcMain.on('status', (_event, status: string) => {
-    controlWindow?.webContents.send('app:status', status)
+    sendToOutput('app:status', status)
   })
 
   ipcMain.on('action:play', (_event, action: string) => {
-    outputWindow?.webContents.send('action:play', action)
+    sendToOutput('action:play', action)
   })
 
   ipcMain.on('model:changed', (_event, id: string) => {
-    controlWindow?.webContents.send('model:switch', id)
+    void chatSessionController
+      ?.switchToModel(id, createRequestId('model-change'))
+      .then((switched) => {
+        if (switched) voiceManager?.trackModel(id)
+      })
   })
 
   ipcMain.on('model:switch-request', (_event, id: string) => {
-    outputWindow?.webContents.send('model:switch', id)
+    sendToOutput('model:switch', id)
   })
 
   ipcMain.on('model:bounds', (_event, bounds: { x: number; y: number; width: number; height: number }) => {
-    modelBounds = bounds
+    interactionState.modelBounds = bounds
+  })
+
+  ipcMain.on('panel:bounds', (_event, bounds: {
+    x: number
+    y: number
+    width: number
+    height: number
+  } | null) => {
+    interactionState.panelBounds = bounds
+  })
+
+  ipcMain.on('panel:interaction', (_event, active: boolean) => {
+    interactionState.panelInteracting = Boolean(active)
   })
 
   ipcMain.on('drag-state', (_event, dragging: boolean) => {
-    isDragging = dragging
+    interactionState.dragging = dragging
   })
 
-  ipcMain.on('menu-state', (_event, open: boolean) => {
-    isMenuOpen = open
+  ipcMain.on('chat:send', (_event, payload: { requestId: string; text: string }) => {
+    if (!payload?.requestId) return
+    void memoryStore?.append({ role: 'user', content: payload.text.trim(), createdAt: Date.now() })
+    void chatSessionController?.send(payload.requestId, payload.text)
+  })
+
+  ipcMain.on('chat:clear', (_event, payload: { requestId: string }) => {
+    if (!payload?.requestId) return
+    void chatSessionController?.clear(payload.requestId)
+  })
+
+  ipcMain.handle('chat:history', async () => {
+    const entries = (await memoryStore?.load()) ?? []
+    return selectRecentChatHistory(entries, appConfig?.llm.maxHistory ?? 0)
+  })
+
+  ipcMain.handle('voice:get', (_event, requestId: string) => (
+    voiceManager?.stateMessage(requestId) ?? null
+  ))
+
+  ipcMain.on('stt:transcribe', (_event, payload: {
+    requestId: string
+    audio: Uint8Array
+  }) => {
+    if (!payload?.requestId) return
+    void sttManager?.transcribe(payload.audio, payload.requestId)
+  })
+
+  ipcMain.handle('stt:get', (_event, requestId: string) => (
+    sttManager?.stateMessage(requestId) ?? null
+  ))
+
+  ipcMain.on('voice:set-enabled', (_event, payload: {
+    requestId: string
+    enabled: boolean
+  }) => {
+    if (!payload?.requestId) return
+    void voiceManager?.setEnabled(Boolean(payload.enabled), payload.requestId)
+  })
+
+  ipcMain.on('voice:set-voice', (_event, payload: {
+    requestId: string
+    voiceId: VoiceId
+  }) => {
+    if (!payload?.requestId || !isVoiceId(payload.voiceId)) return
+    void chatSessionController?.switchToVoice(payload.voiceId, payload.requestId)
+  })
+
+  ipcMain.on('voice:set-conversation', (_event, payload: {
+    requestId: string
+    enabled: boolean
+  }) => {
+    if (!payload?.requestId || !configService || !appConfig) return
+    appConfig = configService.applyVoiceConfig(appConfig, {
+      enabled: appConfig.voice.enabled,
+      selectedVoice: appConfig.voice.selectedVoice,
+      voiceConversationEnabled: Boolean(payload.enabled)
+    })
+    void configService.save(appConfig).catch(() => {})
+    voiceManager?.setVoiceConversation(Boolean(payload.enabled))
+  })
+
+  ipcMain.on('voice:playback-ended', (_event, payload: {
+    requestId: string
+    playbackId: string
+  }) => {
+    audioSink?.handlePlaybackEnded(payload.playbackId)
+  })
+
+  ipcMain.on('voice:playback-error', (_event, payload: {
+    requestId: string
+    playbackId: string
+    message: string
+  }) => {
+    audioSink?.handlePlaybackError(payload.playbackId, payload.message)
+  })
+
+  ipcMain.handle('config:get', () => {
+    if (!configService || !appConfig) return null
+    return configService.toView(appConfig)
+  })
+
+  ipcMain.handle('config:save', async (_event, save: LLMSettingsSave) => {
+    if (!configService || !appConfig) return null
+    const nextConfig = configService.applySave(appConfig, save)
+    await chatSessionController?.updateConfig(nextConfig)
+    return appConfig ? configService.toView(appConfig) : null
   })
 
   setInterval(() => {
-    if (!outputWindow || !modelBounds) return
+    if (!outputWindow || !interactionState.modelBounds) return
     const cursor = screen.getCursorScreenPoint()
     const winBounds = outputWindow.getBounds()
-    const left = winBounds.x + modelBounds.x
-    const top = winBounds.y + modelBounds.y
-    const right = left + modelBounds.width
-    const bottom = top + modelBounds.height
-    const inside = cursor.x >= left
-      && cursor.x <= right
-      && cursor.y >= top
-      && cursor.y <= bottom
-    const shouldIntercept = inside || isDragging || isMenuOpen
-    if (shouldIntercept !== mouseInterceptEnabled) {
-      mouseInterceptEnabled = shouldIntercept
+    const shouldIntercept = shouldInterceptCursor({
+      cursor,
+      windowBounds: winBounds,
+      modelBounds: interactionState.modelBounds,
+      panelBounds: interactionState.panelBounds,
+      dragging: interactionState.dragging,
+      panelInteracting: interactionState.panelInteracting
+    })
+    if (shouldIntercept !== interactionState.mouseInterceptEnabled) {
+      interactionState.mouseInterceptEnabled = shouldIntercept
       outputWindow.setIgnoreMouseEvents(!shouldIntercept)
     }
   }, 30)
 
   for (const [accelerator, id] of SHORTCUTS) {
     const ok = globalShortcut.register(accelerator, () => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        win.webContents.send('model:switch', id)
-      }
+      sendToOutput('model:switch', id)
     })
     if (!ok) console.warn(`shortcut registration failed: ${accelerator}`)
   }
@@ -131,8 +400,21 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createOutputWindow()
-      createControlWindow()
     }
+  })
+})
+
+app.on('before-quit', (event) => {
+  if ((!voiceManager && !sttManager) || quitting) return
+  event.preventDefault()
+  quitting = true
+  chatSessionController?.dispose()
+  void Promise.all([
+    voiceManager?.dispose() ?? Promise.resolve(),
+    sttManager?.dispose() ?? Promise.resolve()
+  ]).finally(() => {
+    audioPlayer?.stopAll()
+    app.quit()
   })
 })
 
