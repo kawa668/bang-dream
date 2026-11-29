@@ -7,7 +7,7 @@ Windows 桌面 Live2D 角色应用，集成多角色聊天、GPT-SoVITS 语音�
 - 26 套 Live2D 模型：若叶睦 4 套、千早爱音 17 套、丰川祥子 5 套。
 - 五个全局角色人设：若叶睦、千早爱音、白祥、黑祥、墨提斯。
 - OpenAI 兼容接口聊天，支持流式回复、历史记录和会话内记忆。
-- GPT-SoVITS v2Pro 语音合成，支持五套音色和自动切换。
+- GPT-SoVITS v2Pro 语音合成，支持五套音色。
 - Faster Whisper 语音输入，可选择时自动开启连续语音对话。
 - 根据回复内容自动切换 Live2D 表情。
 - 透明、置顶、鼠标穿透的 Live2D 输出窗口，适合 OBS 窗口捕获。
@@ -48,11 +48,13 @@ npm run prepare:models
 ## 测试与构建
 
 ```powershell
-npm run test
-npm run build
+npm run check
 ```
 
-生产构建输出到 `out/`，该目录可随时重新生成。
+`npm run check` 会依次执行 TypeScript 类型检查、全部 Vitest 测试和 Electron 生产构建。
+
+生产构建输出到 `out/`，该目录可随时重新生成，是应用运行资源目录，不是 Windows
+安装包。当前项目没有自动更新和正式 Windows 安装器。
 
 如果全局 `npx` 或 `npm` 启动异常，可以直接使用项目内命令：
 
@@ -75,9 +77,15 @@ npm run build
 右键 Live2D 模型打开控制面板，可以拖动标题栏调整位置，并通过右下角手柄调整大小。面板可以配置：
 
 - LLM 地址、模型、温度、超时和最大历史条数。
-- TTS 服务和 STT 服务地址。
-- GPT-SoVITS 安装目录和参考音频目录。
-- 当前角色、服装、音色以及连续语音对话。
+- 当前 Live2D 角色/服装、五套音色、语音回复和连续语音对话开关。
+
+TTS/STT 服务地址、GPT-SoVITS 安装目录、参考音频目录、Whisper 模型和超时目前不在
+控制面板中编辑，需要通过 `config.json` 修改。常用字段包括：
+
+- `voice.ttsEndpoint`、`voice.sttEndpoint`
+- `voice.gptSovitsDir`、`voice.trainingAudioDir`
+- `voice.whisperModel`、`voice.sttPrecision`
+- `voice.sttTimeoutMs`、`voice.sttTranscriptionTimeoutMs`、`voice.startupTimeoutMs`
 
 ## 语音服务
 

@@ -80,9 +80,6 @@
   gap: 8px;
   padding: 9px 10px;
   border-bottom: 1px solid var(--panel-border);
-}
-
-.control-panel .panel-header {
   cursor: grab;
 }
 
@@ -526,19 +523,16 @@
   font-size: 12px;
 }
 
-.control-panel .field input,
-.control-panel .field textarea {
+.control-panel .field input {
   width: 100%;
   border: 1px solid var(--panel-border);
   border-radius: 8px;
   padding: 8px 10px;
   background: var(--panel-surface);
   color: var(--panel-ink);
-  resize: vertical;
 }
 
-.control-panel .field input:focus,
-.control-panel .field textarea:focus {
+.control-panel .field input:focus {
   border-color: var(--panel-mint);
 }
 
