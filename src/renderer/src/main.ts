@@ -11,6 +11,7 @@ import { ChatPanel } from './chatPanel'
 import { VoicePanel } from './voicePanel'
 import { SettingsPanel } from './settingsPanel'
 import { CharacterPanel } from './characterPanel'
+import { showFatalError } from './fatalError'
 import './panel.css'
 
 let manualActionUntil = 0
@@ -157,6 +158,4 @@ async function main(): Promise<void> {
   window.api.reportModel(initialModel, true)
 }
 
-main().catch((error) => {
-  console.error(error)
-})
+main().catch(showFatalError)
