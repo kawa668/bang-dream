@@ -16,7 +16,6 @@ import {
   type AppConfig,
   type LLMSettingsSave
 } from '../shared/chat'
-import { createRequestId } from '../shared/requestId'
 import type { SttStateMessage, VoiceId, VoiceStateMessage } from '../shared/voice'
 import { isVoiceId } from '../shared/voice'
 import { detectEmotion } from '../shared/emotion'
@@ -60,7 +59,6 @@ let sttManager: STTManager | null = null
 let audioPlayer: AudioPlayer | null = null
 let audioSink: ElectronAudioSink | null = null
 let memoryStore: JSONMemoryStore | null = null
-let currentEmotion: string | null = null
 let quitting = false
 const pendingStatusMessages: string[] = []
 const rendererEntryUrl = pathToFileURL(
@@ -193,9 +191,9 @@ function handleChatEvent(event: ChatEvent): void {
     return
   }
   if (event.type === 'complete') {
-    currentEmotion = detectEmotion(event.message)
-    sendToOutput('chat:complete', { ...event, emotion: currentEmotion })
-    sendToOutput('ai:expression', { emotion: currentEmotion })
+    const emotion = detectEmotion(event.message)
+    sendToOutput('chat:complete', { ...event, emotion })
+    sendToOutput('ai:expression', { emotion })
     void memoryStore?.append({
       role: 'assistant',
       content: event.message,
@@ -420,10 +418,6 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     if (!payload?.requestId) return
     void sttManager?.transcribe(payload.audio, payload.requestId)
   })
-
-  ipcMain.handle('stt:get', (_event, requestId: string) => (
-    sttManager?.stateMessage(requestId) ?? null
-  ))
 
   ipcMain.on('voice:set-enabled', (_event, payload: {
     requestId: string

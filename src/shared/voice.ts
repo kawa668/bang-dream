@@ -1,5 +1,3 @@
-import type { OutfitId } from './types'
-
 export type VoiceId = '若叶睦' | '千早爱音' | '白祥' | '黑祥' | '墨提斯'
 
 export const VOICE_OPTIONS: Array<{ id: VoiceId; displayName: string }> = [
@@ -14,12 +12,6 @@ export const VOICE_IDS: VoiceId[] = VOICE_OPTIONS.map((option) => option.id)
 
 export function isVoiceId(value: unknown): value is VoiceId {
   return typeof value === 'string' && (VOICE_IDS as string[]).includes(value)
-}
-
-export function voiceIdForModel(modelId: OutfitId): VoiceId {
-  if (modelId.startsWith('341_')) return '白祥'
-  if (modelId.startsWith('037_')) return '千早爱音'
-  return '若叶睦'
 }
 
 export type VoiceRuntimeState =

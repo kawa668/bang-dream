@@ -47,14 +47,6 @@ export class Live2DRenderer {
     this.reportBounds()
   }
 
-  setParams(params: Record<string, number>): void {
-    const core = this.model?.internalModel.coreModel as { setParamFloat?: (id: string, value: number) => void } | null
-    if (!core?.setParamFloat) return
-    for (const [id, value] of Object.entries(params)) {
-      core.setParamFloat(id, value)
-    }
-  }
-
   playMotion(group: string): boolean {
     const manager = this.model?.internalModel.motionManager as {
       definitions?: Record<string, unknown>

@@ -53,7 +53,6 @@ declare global {
       setVoiceConversation: (requestId: RequestId, enabled: boolean) => void
       onVoiceState: (callback: (message: VoiceStateMessage) => void) => () => void
       transcribeAudio: (requestId: RequestId, audio: Uint8Array) => void
-      getSttState: (requestId: RequestId) => Promise<SttStateMessage | null>
       onSttResult: (callback: (payload: { requestId: RequestId; text: string }) => void) => () => void
       onSttState: (callback: (message: SttStateMessage) => void) => () => void
       onAiExpression: (callback: (payload: { emotion: string }) => void) => () => void

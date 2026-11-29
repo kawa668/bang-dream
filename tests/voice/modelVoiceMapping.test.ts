@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isVoiceId, voiceIdForModel, VOICE_IDS } from '../../src/shared/voice'
-
-describe('voiceIdForModel', () => {
-  it('maps any 341_ model to white Sakiko', () => {
-    expect(voiceIdForModel('341_casual')).toBe('白祥')
-    expect(voiceIdForModel('341_live_2024')).toBe('白祥')
-  })
-
-  it('maps any 037_ model to Anon', () => {
-    expect(voiceIdForModel('037_birthday_2024_ssr')).toBe('千早爱音')
-  })
-
-  it('maps remaining models to Mutsumi', () => {
-    expect(voiceIdForModel('casual')).toBe('若叶睦')
-    expect(voiceIdForModel('event')).toBe('若叶睦')
-  })
-})
+import { isVoiceId, VOICE_IDS } from '../../src/shared/voice'
 
 describe('isVoiceId', () => {
   it('accepts only known voice ids', () => {

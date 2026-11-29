@@ -147,9 +147,6 @@ const api = {
   transcribeAudio: (requestId: RequestId, audio: Uint8Array): void => {
     ipcRenderer.send('stt:transcribe', { requestId, audio })
   },
-  getSttState: (requestId: RequestId): Promise<SttStateMessage | null> => (
-    ipcRenderer.invoke('stt:get', requestId)
-  ),
   onSttResult: (callback: (payload: { requestId: RequestId; text: string }) => void): (() => void) => {
     const listener = (
       _event: Electron.IpcRendererEvent,

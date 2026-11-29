@@ -1,4 +1,5 @@
 import type { ModelDescriptor } from './types'
+import { characterFamilyForModel } from './characterProfiles'
 
 export interface ModelGroup {
   title: string
@@ -22,8 +23,10 @@ function getModelCategory(id: string): string {
 }
 
 export function getCharacter(id: string): string {
-  if (id.startsWith('341_')) return '丰川祥子'
-  return id.startsWith('037_') ? '千早爱音' : '若叶睦'
+  const family = characterFamilyForModel(id)
+  if (family === 'anon') return '千早爱音'
+  if (family === 'sakiko') return '丰川祥子'
+  return '若叶睦'
 }
 
 export function groupModelsByCharacter(models: ModelDescriptor[]): CharacterModelGroup[] {

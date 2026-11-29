@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   loadControlTab,
   parseControlTab,
-  saveControlTab,
-  type ControlTab
+  saveControlTab
 } from '../../src/renderer/src/panelTabs'
 
 function createStorage(initial: Record<string, string> = {}) {

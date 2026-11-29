@@ -7,6 +7,14 @@ export type CharacterId =
   | 'sakiko-black'
   | 'mortis'
 
+export type CharacterFamily = 'mutsumi' | 'anon' | 'sakiko'
+
+export function characterFamilyForModel(modelId: string): CharacterFamily {
+  if (modelId.startsWith('037_')) return 'anon'
+  if (modelId.startsWith('341_')) return 'sakiko'
+  return 'mutsumi'
+}
+
 export interface CharacterProfile {
   id: CharacterId
   name: string
@@ -60,8 +68,9 @@ export function characterForVoice(voiceId: VoiceId): CharacterId {
 }
 
 export function characterForModel(modelId: string): CharacterId {
-  if (modelId.startsWith('037_')) return 'anon'
-  if (modelId.startsWith('341_')) return 'sakiko-white'
+  const family = characterFamilyForModel(modelId)
+  if (family === 'anon') return 'anon'
+  if (family === 'sakiko') return 'sakiko-white'
   return 'mutsumi'
 }
 

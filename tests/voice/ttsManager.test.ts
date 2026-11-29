@@ -144,20 +144,6 @@ describe('TTSManager', () => {
     expect(played).toEqual(['req-1'])
   })
 
-  it('switches to white Sakiko voice when a 341 model is selected', async () => {
-    const provider = new FakeProvider()
-    const launcher = new FakeLauncher()
-    const { manager, persisted } = createManager(provider, launcher)
-
-    manager.setModel('341_casual')
-
-    expect(persisted.at(-1)).toEqual({
-      enabled: false,
-      selectedVoice: '白祥'
-    })
-    expect(manager.stateMessage().state.selectedVoice).toBe('白祥')
-  })
-
   it('tracks a model without changing the selected voice or persisting', () => {
     const provider = new FakeProvider()
     const launcher = new FakeLauncher()

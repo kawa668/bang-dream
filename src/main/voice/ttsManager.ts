@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import type { OutfitId } from '../../shared/types'
 import type { VoiceConfig } from '../../shared/chat'
 import type { VoiceId, VoiceRuntimeState, VoiceStateMessage } from '../../shared/voice'
-import { isVoiceId, voiceIdForModel } from '../../shared/voice'
+import { isVoiceId } from '../../shared/voice'
 import type { GptSoVITSProcess, TextToSpeechProvider, VoiceProcessLauncher, VoiceProfile } from './interfaces'
 
 export interface TTSManagerOptions {
@@ -87,16 +87,6 @@ export class TTSManager {
       voiceConversationEnabled: enabled
     })
     this.emitState()
-  }
-
-  setModel(modelId: OutfitId): void {
-    this.modelId = modelId
-    const next = voiceIdForModel(modelId)
-    if (this.selectedVoice !== next) {
-      this.setVoice(next)
-    } else {
-      this.emitState()
-    }
   }
 
   trackModel(modelId: OutfitId): void {
