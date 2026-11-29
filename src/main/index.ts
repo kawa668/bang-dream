@@ -1,6 +1,7 @@
 import { appendFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
 import type { ChatEvent } from './chat/chatManager'
@@ -34,6 +35,7 @@ import {
   shouldInterceptCursor,
   type WindowInteractionState
 } from './windowInteraction'
+import { isTrustedRendererUrl } from './security/trustedRenderer'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -61,6 +63,35 @@ let memoryStore: JSONMemoryStore | null = null
 let currentEmotion: string | null = null
 let quitting = false
 const pendingStatusMessages: string[] = []
+const rendererEntryUrl = pathToFileURL(
+  join(__dirname, '../renderer/index.html')
+).href
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+
+if (!hasSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!outputWindow) return
+    if (outputWindow.isMinimized()) outputWindow.restore()
+    outputWindow.show()
+    outputWindow.focus()
+  })
+}
+
+function isTrustedOutput(contents: Electron.WebContents): boolean {
+  const win = outputWindow
+  return Boolean(
+    win
+    && !win.isDestroyed()
+    && win.webContents === contents
+    && isTrustedRendererUrl(
+      contents.getURL(),
+      rendererEntryUrl,
+      process.env['ELECTRON_RENDERER_URL']
+    )
+  )
+}
 
 function resolveAppIcon(): string | undefined {
   const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
@@ -114,6 +145,18 @@ function createOutputWindow(): BrowserWindow {
   outputWindow = win
   resetOutputInteractionState(win)
   win.webContents.on('did-finish-load', flushPendingStatusMessages)
+  const guardNavigation = (event: Electron.Event, url: string): void => {
+    if (!isTrustedRendererUrl(
+      url,
+      rendererEntryUrl,
+      process.env['ELECTRON_RENDERER_URL']
+    )) {
+      event.preventDefault()
+    }
+  }
+  win.webContents.on('will-navigate', guardNavigation)
+  win.webContents.on('will-redirect', guardNavigation)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) win.loadURL(devUrl)
@@ -213,7 +256,7 @@ function setupSttSystem(): void {
   })
 }
 
-app.whenReady().then(async () => {
+if (hasSingleInstanceLock) app.whenReady().then(async () => {
   const service = new ConfigService(
     join(app.getPath('userData'), 'config.json'),
     new ElectronSecretStore(),
@@ -226,9 +269,34 @@ app.whenReady().then(async () => {
   configService = service
   const loadedConfig = await service.load()
   appConfig = loadedConfig
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(permission === 'media')
-  })
+  session.defaultSession.setPermissionRequestHandler(
+    (contents, permission, callback, details) => {
+      callback(
+        permission === 'media'
+        && details.isMainFrame
+        && isTrustedOutput(contents)
+        && isTrustedRendererUrl(
+          details.requestingUrl,
+          rendererEntryUrl,
+          process.env['ELECTRON_RENDERER_URL']
+        )
+      )
+    }
+  )
+  session.defaultSession.setPermissionCheckHandler(
+    (contents, permission, _requestingOrigin, details) => (
+      permission === 'media'
+      && details.isMainFrame
+      && contents !== null
+      && Boolean(details.requestingUrl)
+      && isTrustedOutput(contents)
+      && isTrustedRendererUrl(
+        details.requestingUrl!,
+        rendererEntryUrl,
+        process.env['ELECTRON_RENDERER_URL']
+      )
+    )
+  )
   setupVoiceSystem()
   setupSttSystem()
 
