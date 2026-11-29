@@ -181,7 +181,8 @@ function setupVoiceSystem(): void {
     persist: (changes) => {
       if (!configService || !appConfig) return
       appConfig = configService.applyVoiceConfig(appConfig, changes)
-      void configService.save(appConfig).catch(() => {})
+      chatSessionController?.updateVoiceSettings(changes)
+      void configService.save(appConfig).catch(writeErrorLog)
     },
     onState: (message: VoiceStateMessage) => {
       sendToOutput('voice:state', message)
@@ -242,6 +243,7 @@ app.whenReady().then(async () => {
   chatSessionController = new ChatSessionController({
     config: loadedConfig,
     applyCharacter: (config, characterId) => service.applyCharacter(config, characterId),
+    applyVoiceConfig: (config, changes) => service.applyVoiceConfig(config, changes),
     persist: async (config) => {
       await service.save(config)
       appConfig = config
@@ -374,13 +376,7 @@ app.whenReady().then(async () => {
     requestId: string
     enabled: boolean
   }) => {
-    if (!payload?.requestId || !configService || !appConfig) return
-    appConfig = configService.applyVoiceConfig(appConfig, {
-      enabled: appConfig.voice.enabled,
-      selectedVoice: appConfig.voice.selectedVoice,
-      voiceConversationEnabled: Boolean(payload.enabled)
-    })
-    void configService.save(appConfig).catch(() => {})
+    if (!payload?.requestId) return
     voiceManager?.setVoiceConversation(Boolean(payload.enabled))
   })
 

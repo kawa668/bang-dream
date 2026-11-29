@@ -63,6 +63,16 @@ function createController(
         selectedVoice: DEFAULT_VOICE_FOR_CHARACTER[characterId]
       }
     }),
+    applyVoiceConfig: (config, changes) => ({
+      ...config,
+      voice: {
+        ...config.voice,
+        enabled: changes.enabled ?? config.voice.enabled,
+        selectedVoice: changes.selectedVoice ?? config.voice.selectedVoice,
+        voiceConversationEnabled: changes.voiceConversationEnabled
+          ?? config.voice.voiceConversationEnabled
+      }
+    }),
     persist: async () => {},
     createProvider: () => immediateProvider('ok'),
     cancelVoice: () => {},
@@ -292,6 +302,25 @@ describe('ChatSessionController', () => {
     await controller.switchToModel('341_casual-2023', 'req-switch')
 
     expect(controller.characterId).toBe('sakiko-white')
+  })
+
+  it('keeps voice settings when switching to another character', async () => {
+    let persisted = defaultTestConfig
+    const controller = createController({
+      persist: async (config) => {
+        persisted = config
+      }
+    })
+
+    controller.updateVoiceSettings({
+      enabled: true,
+      voiceConversationEnabled: true
+    })
+    await controller.switchToModel('341_casual-2023', 'switch')
+
+    expect(persisted.voice.enabled).toBe(true)
+    expect(persisted.voice.voiceConversationEnabled).toBe(true)
+    expect(persisted.voice.selectedVoice).toBe('白祥')
   })
 
   it('clears the conversation and persisted memory', async () => {

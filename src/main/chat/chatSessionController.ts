@@ -15,6 +15,10 @@ import { SerialTaskQueue } from '../storage/serialJsonFile'
 export interface ChatSessionControllerOptions {
   config: AppConfig
   applyCharacter: (config: AppConfig, characterId: CharacterId) => AppConfig
+  applyVoiceConfig: (
+    config: AppConfig,
+    changes: VoiceSettingsChanges
+  ) => AppConfig
   persist: (config: AppConfig) => Promise<void>
   createProvider: (config: AppConfig, profile: CharacterProfile) => LLMProvider
   cancelVoice: () => void
@@ -24,6 +28,12 @@ export interface ChatSessionControllerOptions {
   onClear: (requestId: string) => void
   onCharacterChanged: (character: CharacterProfile) => void
   onError: (requestId: string, message: string) => void
+}
+
+export interface VoiceSettingsChanges {
+  enabled?: boolean
+  selectedVoice?: VoiceId
+  voiceConversationEnabled?: boolean
 }
 
 export class ChatSessionUpdateError extends Error {
@@ -113,6 +123,11 @@ export class ChatSessionController {
 
   async switchToModel(modelId: string, requestId: string): Promise<boolean> {
     return this.switchTo(characterForModel(modelId), requestId)
+  }
+
+  updateVoiceSettings(changes: VoiceSettingsChanges): void {
+    if (this.disposed) return
+    this.config = this.options.applyVoiceConfig(this.config, changes)
   }
 
   async updateConfig(nextConfig: AppConfig): Promise<void> {
