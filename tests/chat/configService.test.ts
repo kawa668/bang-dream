@@ -46,6 +46,7 @@ describe('ConfigService', () => {
     expect(config.voice.whisperModel).toBe('large-v3-turbo')
     expect(config.voice.sttPrecision).toBe('auto')
     expect(config.voice.sttTimeoutMs).toBe(600000)
+    expect(config.voice.sttTranscriptionTimeoutMs).toBe(120000)
     expect(config.voice.trainingAudioDir).toBe('D:\\GPT-SOVITS\\训练音频')
     expect(config.voice.voiceConversationEnabled).toBe(false)
     expect(config.currentCharacter).toBe('mutsumi')
@@ -203,6 +204,7 @@ describe('ConfigService', () => {
         whisperModel: 'large-v3-turbo',
         sttPrecision: 'auto',
         sttTimeoutMs: 600000,
+        sttTranscriptionTimeoutMs: 120000,
         gptSovitsDir: 'D:\\GPT-SOVITS',
         trainingAudioDir: 'D:\\AGENT\\live\\训练音频',
         startupTimeoutMs: 300000,
@@ -270,7 +272,11 @@ describe('ConfigService', () => {
   it('falls back invalid persisted numeric values instead of applying them', async () => {
     await writeFile(join(dir, 'config.json'), JSON.stringify({
       llm: { temperature: -1, timeoutMs: 0, maxHistory: 0 },
-      voice: { sttTimeoutMs: 0, startupTimeoutMs: 0 }
+      voice: {
+        sttTimeoutMs: 0,
+        sttTranscriptionTimeoutMs: 0,
+        startupTimeoutMs: 0
+      }
     }), 'utf8')
     const service = new ConfigService(join(dir, 'config.json'), new FakeSecretStore())
 
@@ -280,6 +286,7 @@ describe('ConfigService', () => {
     expect(config.llm.timeoutMs).toBe(30000)
     expect(config.llm.maxHistory).toBe(20)
     expect(config.voice.sttTimeoutMs).toBe(600000)
+    expect(config.voice.sttTranscriptionTimeoutMs).toBe(120000)
     expect(config.voice.startupTimeoutMs).toBe(300000)
   })
 

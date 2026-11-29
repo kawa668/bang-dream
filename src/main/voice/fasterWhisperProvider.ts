@@ -25,7 +25,11 @@ export class FasterWhisperProvider implements SpeechToTextProvider {
     }
   }
 
-  async transcribe(audio: Uint8Array, language = 'auto'): Promise<string> {
+  async transcribe(
+    audio: Uint8Array,
+    language = 'auto',
+    signal?: AbortSignal
+  ): Promise<string> {
     const form = new FormData()
     const arrayBuffer = audio.buffer.slice(
       audio.byteOffset,
@@ -35,7 +39,8 @@ export class FasterWhisperProvider implements SpeechToTextProvider {
     form.append('language', language)
     const response = await this.fetchImpl(`${this.endpoint}/transcribe`, {
       method: 'POST',
-      body: form
+      body: form,
+      signal
     })
     if (!response.ok) {
       const body = await response.text()

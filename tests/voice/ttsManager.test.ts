@@ -13,6 +13,7 @@ const voiceConfig: VoiceConfig = {
   whisperModel: 'large-v3-turbo',
   sttPrecision: 'auto',
   sttTimeoutMs: 600000,
+  sttTranscriptionTimeoutMs: 120000,
   gptSovitsDir: 'D:/gpt',
   trainingAudioDir: 'D:/audio',
   startupTimeoutMs: 2000,

@@ -11,6 +11,7 @@ export interface STTManagerOptions {
   model: string
   precision: string
   timeoutMs: number
+  transcriptionTimeoutMs: number
   scriptPath: string
   launcher: SttProcessLauncher
   provider: SpeechToTextProvider
@@ -27,6 +28,8 @@ export class STTManager {
   private managed = false
   private startPromise: Promise<void> | null = null
   private disposed = false
+  private activeRequestId: string | null = null
+  private activeController: AbortController | null = null
 
   constructor(options: STTManagerOptions) {
     this.config = options
@@ -41,22 +44,34 @@ export class STTManager {
   }
 
   async transcribe(audio: Uint8Array, requestId: string): Promise<string> {
-    if (this.disposed) return ''
+    if (this.disposed || this.activeRequestId) return ''
+    this.activeRequestId = requestId
+    const controller = new AbortController()
+    this.activeController = controller
+    const timer = setTimeout(
+      () => controller.abort(),
+      this.config.transcriptionTimeoutMs
+    )
     try {
       await this.ensureStarted(requestId)
       this.setRuntimeState('transcribing', requestId)
-      const text = await this.config.provider.transcribe(audio, 'auto')
+      const text = await this.config.provider.transcribe(audio, 'auto', controller.signal)
       this.setRuntimeState('idle', requestId)
       if (text.trim()) this.config.onResult(requestId, text.trim())
       return text.trim()
     } catch (error) {
       this.setRuntimeState('error', requestId, errorText(error))
       return ''
+    } finally {
+      clearTimeout(timer)
+      if (this.activeController === controller) this.activeController = null
+      this.activeRequestId = null
     }
   }
 
   async dispose(): Promise<void> {
     this.disposed = true
+    this.activeController?.abort()
     await this.startPromise?.catch(() => {})
     if (this.managed && this.process) {
       await this.config.provider.requestExit()

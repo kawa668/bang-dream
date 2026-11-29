@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { STTManager } from '../../src/main/voice/sttManager'
 import type {
   GptSoVITSProcess,
@@ -10,7 +10,11 @@ import type { SttStateMessage } from '../../src/shared/voice'
 class FakeProvider implements SpeechToTextProvider {
   probeResults: boolean[] = []
   probeCalls = 0
-  transcribeCalls: Array<{ audio: Uint8Array; language?: string }> = []
+  transcribeCalls: Array<{
+    audio: Uint8Array
+    language?: string
+    signal?: AbortSignal
+  }> = []
   exitCalls = 0
   transcribeError: Error | null = null
 
@@ -19,8 +23,12 @@ class FakeProvider implements SpeechToTextProvider {
     return this.probeResults.shift() ?? true
   }
 
-  async transcribe(audio: Uint8Array, language?: string): Promise<string> {
-    this.transcribeCalls.push({ audio, language })
+  async transcribe(
+    audio: Uint8Array,
+    language?: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    this.transcribeCalls.push({ audio, language, signal })
     if (this.transcribeError) throw this.transcribeError
     return '识别文本'
   }
@@ -62,7 +70,12 @@ class FakeProcess {
   }
 }
 
-function createManager(provider: FakeProvider, launcher: FakeLauncher, timeoutMs = 2000) {
+function createManager(
+  provider: FakeProvider,
+  launcher: FakeLauncher,
+  timeoutMs = 2000,
+  transcriptionTimeoutMs = 120000
+) {
   const states: SttStateMessage[] = []
   const results: Array<{ requestId: string; text: string }> = []
   const manager = new STTManager({
@@ -71,6 +84,7 @@ function createManager(provider: FakeProvider, launcher: FakeLauncher, timeoutMs
     model: 'large-v3-turbo',
     precision: 'auto',
     timeoutMs,
+    transcriptionTimeoutMs,
     scriptPath: 'D:/app/scripts/asr_api.py',
     launcher,
     provider,
@@ -117,6 +131,43 @@ describe('STTManager', () => {
     const last = states.at(-1)
     expect(last?.state.runtimeState).toBe('error')
     expect(last?.state.message).toContain('stt down')
+  })
+
+  it('does not start a second transcription while one is active', async () => {
+    let resolveFirst!: (text: string) => void
+    const provider = new FakeProvider()
+    const launcher = new FakeLauncher()
+    const transcribe = vi.spyOn(provider, 'transcribe')
+      .mockImplementationOnce(() => new Promise<string>((resolve) => {
+        resolveFirst = resolve
+      }))
+      .mockResolvedValue('second')
+    const { manager } = createManager(provider, launcher)
+
+    const first = manager.transcribe(new Uint8Array([1]), 'first')
+    const second = await manager.transcribe(new Uint8Array([2]), 'second')
+    await vi.waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1))
+    resolveFirst('first')
+
+    expect(second).toBe('')
+    expect(transcribe).toHaveBeenCalledTimes(1)
+    await expect(first).resolves.toBe('first')
+  })
+
+  it('aborts a transcription after the request timeout', async () => {
+    const provider = new FakeProvider()
+    const launcher = new FakeLauncher()
+    vi.spyOn(provider, 'transcribe').mockImplementation(
+      (_audio, _language, signal?: AbortSignal) => new Promise<string>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+    )
+    const { manager, states } = createManager(provider, launcher, 2000, 20)
+
+    await expect(manager.transcribe(new Uint8Array([1]), 'timeout')).resolves.toBe('')
+
+    expect(states.at(-1)?.state.runtimeState).toBe('error')
+    expect(states.at(-1)?.state.message).toContain('aborted')
   })
 
   it('reports a process startup error without waiting for the timeout', async () => {

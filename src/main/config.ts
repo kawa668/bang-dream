@@ -56,6 +56,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     whisperModel: 'large-v3-turbo',
     sttPrecision: 'auto',
     sttTimeoutMs: 600000,
+    sttTranscriptionTimeoutMs: 120000,
     gptSovitsDir: 'D:\\GPT-SOVITS\\GPT-SoVITS-v2pro-20250604-nvidia50\\GPT-SoVITS-v2pro-20250604-nvidia50',
     trainingAudioDir: 'D:\\GPT-SOVITS\\训练音频',
     startupTimeoutMs: 300000,
@@ -88,6 +89,10 @@ function normalizeVoice(
     sttTimeoutMs: normalizePositiveInteger(
       source.sttTimeoutMs,
       DEFAULT_CONFIG.voice.sttTimeoutMs
+    ),
+    sttTranscriptionTimeoutMs: normalizePositiveInteger(
+      source.sttTranscriptionTimeoutMs,
+      DEFAULT_CONFIG.voice.sttTranscriptionTimeoutMs
     ),
     gptSovitsDir: source.gptSovitsDir?.trim() || DEFAULT_CONFIG.voice.gptSovitsDir,
     trainingAudioDir: source.trainingAudioDir?.trim() || DEFAULT_CONFIG.voice.trainingAudioDir,
@@ -149,6 +154,7 @@ function needsMigration(value: LegacyConfig): boolean {
     || !isPositiveInteger(value.llm?.timeoutMs)
     || !isPositiveInteger(value.llm?.maxHistory)
     || !isPositiveInteger(value.voice?.sttTimeoutMs)
+    || !isPositiveInteger(value.voice?.sttTranscriptionTimeoutMs)
     || !isPositiveInteger(value.voice?.startupTimeoutMs)
     || (typeof value.llm?.model === 'string'
       && normalizeModelId(value.llm.model) !== value.llm.model)

@@ -33,17 +33,22 @@ async function main(): Promise<void> {
     throw new Error('control panel root not found')
   }
 
+  let chatPanel: ChatPanel | null = null
   const panel = new ControlPanel(panelRoot, {
-    onClose: () => canvas.focus({ preventScroll: true }),
+    onClose: () => {
+      chatPanel?.stopRecording()
+      canvas.focus({ preventScroll: true })
+    },
     onBoundsChange: (bounds) => window.api.reportPanelBounds(bounds)
   })
   const voicePanel = new VoicePanel(voiceRoot, {
     onSummaryChange: (summary) => panel.setVoiceSummary(summary)
   })
-  const chatPanel = new ChatPanel(chatRoot, {
+  chatPanel = new ChatPanel(chatRoot, {
     getCurrentModel: () => modelManager.getCurrent() ?? 'casual',
     isVoiceConversationEnabled: () => voicePanel.getConversationEnabled()
   })
+  const chat = chatPanel
   const settingsPanel = new SettingsPanel(settingsRoot)
   const characterPanel = new CharacterPanel(characterRoot)
 
@@ -69,7 +74,7 @@ async function main(): Promise<void> {
         saveModelPreference(getPanelSizeStorage(), id)
         window.api.reportModel(id, false)
         panel.setModelLabel(id)
-        chatPanel.setCurrentModel(id)
+        chat.setCurrentModel(id)
         await characterPanel.setCurrentModel(id)
       })
       .catch((error) => console.error(error))
@@ -146,7 +151,7 @@ async function main(): Promise<void> {
   const initialModel = modelManager.getCurrent() ?? 'casual'
   saveModelPreference(getPanelSizeStorage(), initialModel)
   panel.setModelLabel(initialModel)
-  chatPanel.setCurrentModel(initialModel)
+  chat.setCurrentModel(initialModel)
   void characterPanel.setCurrentModel(initialModel)
   window.api.reportStatus('随机动作模式')
   window.api.reportModel(initialModel, true)

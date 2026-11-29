@@ -28,6 +28,11 @@ export class ChatPanel {
   private mediaRecorder: MediaRecorder | null = null
   private recordingStream: MediaStream | null = null
   private sttChunks: Blob[] = []
+  private pointerHeld = false
+  private recordingStartPending = false
+  private sttBusy = false
+  private destroyed = false
+  private readonly onWindowBlur = (): void => this.stopRecording()
 
   constructor(
     private readonly root: HTMLElement,
@@ -56,6 +61,9 @@ export class ChatPanel {
   }
 
   destroy(): void {
+    this.destroyed = true
+    this.stopRecording()
+    window.removeEventListener('blur', this.onWindowBlur)
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
   }
 
@@ -164,7 +172,9 @@ export class ChatPanel {
       void this.startRecording()
     })
     mic.addEventListener('pointerup', () => this.stopRecording())
+    mic.addEventListener('pointercancel', () => this.stopRecording())
     mic.addEventListener('pointerleave', () => this.stopRecording())
+    window.addEventListener('blur', this.onWindowBlur)
 
     this.unsubscribers.push(
       window.api.onChatStart((event) => {
@@ -185,6 +195,10 @@ export class ChatPanel {
     )
     this.unsubscribers.push(window.api.onSttState((message) => {
       const label = STT_STATE_LABELS[message.state.runtimeState] ?? message.state.runtimeState
+      this.setSttBusy(
+        message.state.runtimeState === 'starting'
+        || message.state.runtimeState === 'transcribing'
+      )
       this.setSttStatus(
         message.state.message && message.state.runtimeState === 'error'
           ? `${label}：${message.state.message}`
@@ -276,43 +290,82 @@ export class ChatPanel {
   }
 
   private async startRecording(): Promise<void> {
-    if (this.mediaRecorder) return
+    if (
+      this.destroyed
+      || this.sttBusy
+      || this.mediaRecorder
+      || this.recordingStartPending
+    ) {
+      return
+    }
     const mic = this.require<HTMLButtonElement>('#stt-button')
+    this.pointerHeld = true
+    this.recordingStartPending = true
     mic.classList.add('recording')
     try {
-      this.recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const recorder = new MediaRecorder(this.recordingStream)
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (this.destroyed || !this.pointerHeld) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      this.recordingStream = stream
+      const recorder = new MediaRecorder(stream)
       this.mediaRecorder = recorder
       this.sttChunks = []
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) this.sttChunks.push(event.data)
       }
-      recorder.onstop = async () => {
-        const type = this.mediaRecorder?.mimeType ?? 'audio/webm'
+      recorder.onstop = () => {
+        const type = recorder.mimeType || 'audio/webm'
         const blob = new Blob(this.sttChunks, { type })
-        const audio = new Uint8Array(await blob.arrayBuffer())
         this.cleanupRecording()
-        window.api.transcribeAudio(createRequestId('stt'), audio)
+        if (this.destroyed) return
+        this.setSttBusy(true)
+        void blob.arrayBuffer()
+          .then((buffer) => {
+            if (this.destroyed) return
+            window.api.transcribeAudio(createRequestId('stt'), new Uint8Array(buffer))
+          })
+          .catch((error) => {
+            this.setSttBusy(false)
+            this.setSttStatus(error instanceof Error ? error.message : String(error))
+          })
       }
       recorder.start()
     } catch (error) {
-      this.setSttStatus(error instanceof Error ? error.message : String(error))
+      if (this.pointerHeld && !this.destroyed) {
+        this.setSttStatus(error instanceof Error ? error.message : String(error))
+      }
+      this.cleanupRecording()
+    } finally {
+      this.recordingStartPending = false
+      if (!this.mediaRecorder && (!this.pointerHeld || this.destroyed)) {
+        this.cleanupRecording()
+      }
+    }
+  }
+
+  stopRecording(): void {
+    this.pointerHeld = false
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.stop()
+    } else if (!this.recordingStartPending) {
       this.cleanupRecording()
     }
   }
 
-  private stopRecording(): void {
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop()
-    }
-  }
-
   private cleanupRecording(): void {
+    this.pointerHeld = false
     this.mediaRecorder = null
     this.recordingStream?.getTracks().forEach((track) => track.stop())
     this.recordingStream = null
     this.sttChunks = []
     this.require<HTMLButtonElement>('#stt-button').classList.remove('recording')
+  }
+
+  private setSttBusy(busy: boolean): void {
+    this.sttBusy = busy
+    this.require<HTMLButtonElement>('#stt-button').disabled = busy
   }
 
   private setChatStatus(text: string): void {

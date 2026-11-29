@@ -26,6 +26,7 @@ export interface VoiceConfig {
   whisperModel: string
   sttPrecision: string
   sttTimeoutMs: number
+  sttTranscriptionTimeoutMs: number
   gptSovitsDir: string
   trainingAudioDir: string
   startupTimeoutMs: number

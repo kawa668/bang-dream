@@ -200,6 +200,7 @@ function setupSttSystem(): void {
     model: appConfig.voice.whisperModel,
     precision: appConfig.voice.sttPrecision,
     timeoutMs: appConfig.voice.sttTimeoutMs,
+    transcriptionTimeoutMs: appConfig.voice.sttTranscriptionTimeoutMs,
     scriptPath: join(app.getAppPath(), 'scripts', 'asr_api.py'),
     launcher: new ElectronSttProcessLauncher(),
     provider: new FasterWhisperProvider({ endpoint: appConfig.voice.sttEndpoint }),

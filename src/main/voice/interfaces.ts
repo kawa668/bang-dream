@@ -28,7 +28,11 @@ export interface VoiceProcessLauncher {
 
 export interface SpeechToTextProvider {
   probeReady(): Promise<boolean>
-  transcribe(audio: Uint8Array, language?: string): Promise<string>
+  transcribe(
+    audio: Uint8Array,
+    language?: string,
+    signal?: AbortSignal
+  ): Promise<string>
   requestExit(): Promise<void>
 }
 

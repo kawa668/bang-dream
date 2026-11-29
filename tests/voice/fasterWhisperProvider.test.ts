@@ -35,18 +35,24 @@ describe('FasterWhisperProvider', () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ text: '你好呀' }), { status: 200 })
     )
+    const controller = new AbortController()
     const provider = new FasterWhisperProvider({
       endpoint: 'http://127.0.0.1:9881',
       fetchImpl: fetchMock
     })
 
-    const result = await provider.transcribe(new Uint8Array([1, 2, 3]), 'auto')
+    const result = await provider.transcribe(
+      new Uint8Array([1, 2, 3]),
+      'auto',
+      controller.signal
+    )
     expect(result).toBe('你好呀')
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:9881/transcribe')
     expect(init.method).toBe('POST')
     expect(init.body).toBeInstanceOf(FormData)
+    expect(init.signal).toBe(controller.signal)
   })
 
   it('transcribe throws a readable error on non-2xx', async () => {
