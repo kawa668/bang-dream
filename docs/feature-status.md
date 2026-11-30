@@ -66,10 +66,11 @@
 
 ## 当前自动测试重点
 
-当前 37 个测试文件、185 个测试，覆盖：
+当前 38 个测试文件、187 个测试，覆盖：
 
 - `tests/chat/`：LLM、聊天、会话、配置、模型上报、对话上下文。
-- `tests/main/`：原子文件、记忆存储、可信 URL、窗口穿透、renderer 状态队列。
+- `tests/main/`：原子文件、记忆存储、可信 URL、窗口穿透、输出窗口接线、
+  renderer 状态队列和有限恢复。
 - `tests/renderer/`：聊天面板、角色面板初始化、面板位置/尺寸/页签、模型偏好、快捷键、fatal UI。
 - `tests/voice/`：GPT-SoVITS、Faster Whisper、TTS/STT 管理器、音频队列、音色映射。
 - `tests/shared/`：角色、模型家族、情绪、聊天历史和图标路径。

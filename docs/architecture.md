@@ -39,7 +39,9 @@ Electron 主进程
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/main/index.ts` | 应用启动、窗口、单实例锁、权限、导航、全局快捷键、IPC、鼠标穿透、各服务装配 |
+| `src/main/index.ts` | 应用启动、单实例锁、权限、全局快捷键、IPC、鼠标穿透、各服务装配 |
+| `src/main/outputWindow.ts` | BrowserWindow 配置、图标、preload 和页面加载 |
+| `src/main/outputWindowWiring.ts` | 导航限制、新窗口拒绝、renderer 恢复和关闭清理 |
 | `src/main/config.ts` | 配置默认值、读取、迁移、原子保存、API Key 加密/解密和配置视图 |
 | `src/main/configValidation.ts` | LLM 设置保存边界校验 |
 | `src/main/rendererStatusQueue.ts` | renderer-ready 前的状态排队和按序投递 |
@@ -71,7 +73,8 @@ Electron 主进程
 4. 校验并迁移旧配置；必要时原子写回规范化配置。
 5. 创建 TTS、STT、内存存储和 `ChatSessionController`。
 6. 从 `memory.json` 读取最近历史并恢复到当前会话。
-7. 创建透明输出窗口和 preload。
+7. `outputWindow.ts` 创建透明输出窗口和 preload，并由 wiring 安装导航和恢复
+   监听。
 8. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
 9. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
 10. 主进程投递启动期间排队的配置/历史恢复状态，再继续后续运行状态。

@@ -88,6 +88,7 @@ npm run build
 - 记忆文件串行和原子写入。
 - 面板位置、尺寸、页签、拖动/缩放边界。
 - 键盘数字键不干扰输入控件。
+- 输出窗口导航、新窗口拒绝、崩溃恢复和关闭取消。
 - 语音 Provider、TTS/STT 生命周期、音频队列和进程退出。
 - 可信 renderer URL、媒体权限边界和鼠标穿透。
 
@@ -95,7 +96,7 @@ npm run build
 
 ```text
 TypeScript: pass
-Vitest: 37 files, 185/185 tests passed
+Vitest: 38 files, 187/187 tests passed
 electron-vite build: pass
 ```
 

@@ -7,8 +7,8 @@
 标签：`v0.1.0-review-hardening`
 
 当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、WAV
-播放超时修复、renderer 有限自动恢复、交接文档和 GitHub Actions 检查工作流。
-远程 Windows CI 已首次通过，详见本文件“最近已完成工作”。
+播放超时修复、renderer 有限自动恢复、输出窗口边界拆分、交接文档和 GitHub
+Actions 检查工作流。远程 Windows CI 已首次通过，详见本文件“最近已完成工作”。
 
 ## 一、项目目标
 
@@ -138,6 +138,14 @@ renderer 崩溃恢复：
 - 隔离生产环境使用 DevTools `Page.crash` 主动崩溃 renderer，页面随后恢复
   Live2D canvas、模型标签和角色面板状态。
 
+输出窗口边界拆分：
+
+- `outputWindow.ts` 负责 BrowserWindow 配置、图标、preload 和页面加载。
+- `outputWindowWiring.ts` 负责导航限制、新窗口拒绝、renderer 恢复和关闭清理。
+- `main/index.ts` 只保留全局窗口引用、退出状态和恢复耗尽提示。
+- 新增窗口接线测试，覆盖导航拦截和崩溃重载/关闭取消。
+- 生产启动和 `Page.crash` 回归继续通过。
+
 ## 四、最近验证结果
 
 ### 最后一次代码检查
@@ -154,7 +162,7 @@ renderer 崩溃恢复：
 结果：
 
 - TypeScript：通过
-- Vitest：37 个测试文件，185/185 项通过
+- Vitest：38 个测试文件，187/187 项通过
 - Electron 生产构建在受控沙箱外通过；沙箱内仍复现既有
   `out/renderer/assets` 清理 `EPERM`
 - 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包
@@ -193,7 +201,8 @@ renderer 崩溃恢复：
 
 ### P1/P2 级、尚未修复
 
-- `main/index.ts` 仍较大，负责窗口、IPC、服务和协调装配。
+- `main/index.ts` 仍负责 IPC 注册和跨服务装配；输出窗口边界已拆分，后续应按
+  独立服务继续小步拆解。
 - `OutfitId` 当前是 `string`，不是封闭联合类型。
 - 模型清单在多个 UI 入口重复读取，当前本地 I/O 成本有限。
 - 状态/动作 IPC 仍有回环式设计，当前功能正确但维护性一般。

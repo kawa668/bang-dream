@@ -1,5 +1,4 @@
 import { appendFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -36,7 +35,7 @@ import {
 } from './windowInteraction'
 import { isTrustedRendererUrl } from './security/trustedRenderer'
 import { RendererStatusQueue } from './rendererStatusQueue'
-import { RendererRecoveryPolicy } from './rendererRecovery'
+import { createOutputWindow as createOutputWindowInstance } from './outputWindow'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -92,15 +91,6 @@ function isTrustedOutput(contents: Electron.WebContents): boolean {
   )
 }
 
-function resolveAppIcon(): string | undefined {
-  const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
-  const candidates = [
-    join(app.getAppPath(), 'resources', name),
-    join(__dirname, '../../resources', name)
-  ]
-  return candidates.find((candidate) => existsSync(candidate))
-}
-
 function sendToOutput(channel: string, payload?: unknown): void {
   if (!outputWindow || outputWindow.isDestroyed()) return
   outputWindow.webContents.send(channel, payload)
@@ -119,71 +109,22 @@ function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): 
 }
 
 function createOutputWindow(): BrowserWindow {
-  const { workArea } = screen.getPrimaryDisplay()
-  const icon = resolveAppIcon()
-  const win = new BrowserWindow({
-    x: workArea.x,
-    y: workArea.y,
-    width: workArea.width,
-    height: workArea.height,
-    transparent: true,
-    frame: false,
-    backgroundColor: '#00000000',
-    hasShadow: false,
-    resizable: false,
-    alwaysOnTop: true,
-    ...(icon ? { icon } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false
+  const devRendererUrl = process.env['ELECTRON_RENDERER_URL']
+  const win = createOutputWindowInstance({
+    rendererEntryUrl,
+    devRendererUrl,
+    isQuitting: () => quitting,
+    onInteractionReset: resetOutputInteractionState,
+    onClosed: (closed) => {
+      if (outputWindow === closed) outputWindow = null
+    },
+    onRecoveryExhausted: () => {
+      const message = '渲染进程异常，自动恢复 3 次后仍未稳定。请关闭并重新启动应用。'
+      void writeErrorLog(new Error(message))
+      dialog.showErrorBox('Live2D 渲染进程异常', message)
     }
   })
   outputWindow = win
-  resetOutputInteractionState(win)
-  const recovery = new RendererRecoveryPolicy(
-    () => {
-      if (quitting || win.isDestroyed()) return
-      win.webContents.reload()
-    },
-    {
-      onExhausted: () => {
-        if (quitting || win.isDestroyed()) return
-        const message = '渲染进程异常，自动恢复 3 次后仍未稳定。请关闭并重新启动应用。'
-        void writeErrorLog(new Error(message))
-        dialog.showErrorBox('Live2D 渲染进程异常', message)
-      }
-    }
-  )
-  const guardNavigation = (event: Electron.Event, url: string): void => {
-    if (!isTrustedRendererUrl(
-      url,
-      rendererEntryUrl,
-      process.env['ELECTRON_RENDERER_URL']
-    )) {
-      event.preventDefault()
-    }
-  }
-  win.webContents.on('will-navigate', guardNavigation)
-  win.webContents.on('will-redirect', guardNavigation)
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) win.loadURL(devUrl)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
-  win.on('closed', () => {
-    recovery.dispose()
-    resetOutputInteractionState(win)
-    if (outputWindow === win) outputWindow = null
-  })
-  win.webContents.on('did-finish-load', () => {
-    recovery.handleLoaded()
-  })
-  win.webContents.on('render-process-gone', (_event, details) => {
-    resetOutputInteractionState(win)
-    if (quitting || win.isDestroyed() || details.reason === 'clean-exit') return
-    recovery.handleGone()
-  })
   return win
 }
 

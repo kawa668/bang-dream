@@ -349,7 +349,19 @@ JSON 语法损坏时：
 实现位置：
 
 - `src/main/rendererRecovery.ts`
-- `src/main/index.ts`
+- `src/main/outputWindowWiring.ts`
 - `tests/main/rendererRecovery.test.ts`
 
 隔离生产环境已使用 DevTools `Page.crash` 验证页面重新加载并恢复 Live2D UI。
+
+## 21. 输出窗口采用创建与事件接线分层
+
+**状态：已采用**
+
+- `outputWindow.ts` 负责 BrowserWindow 配置、资源路径和页面加载。
+- `outputWindowWiring.ts` 负责可信导航、新窗口拒绝、renderer 恢复和关闭清理。
+- `main/index.ts` 保留全局窗口引用、退出状态、错误日志和原生提示。
+- 不进行 `main/index.ts` 的一次性整体重写；后续只按独立边界逐块拆分。
+
+拆分的首要目标是让窗口安全与恢复行为可以单独测试，同时保持现有窗口外观、
+透明置顶、鼠标穿透和 OBS 捕获不变。

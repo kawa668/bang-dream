@@ -415,3 +415,17 @@ D:\AGENT\live\.manual-userdata-20261130-recovery
 - 全局状态恢复为 `当前服装：casual，可用动作 57 个`。
 - 证明有限退避策略能够重新加载 renderer 并恢复 Live2D UI。
 - 正常关闭后 `9222`、`9880`、`9881`、`18990` 均无监听，隔离目录已删除。
+
+### 输出窗口边界拆分回归
+
+使用独立目录：
+
+```text
+D:\AGENT\live\.manual-userdata-20261130-output-window
+```
+
+- 重构后的生产窗口正常启动，模型标签为 `casual`，canvas 宽度为 `2562`。
+- 导航接线测试确认陌生 URL 被拦截，新窗口请求被拒绝。
+- DevTools `Page.crash` 后页面重新加载，`readyState` 为 `complete`。
+- 恢复后模型标签仍为 `casual`，状态为 `当前服装：casual，可用动作 57 个`。
+- 正常关闭后相关端口均无监听，隔离目录已删除。
