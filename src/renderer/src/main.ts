@@ -153,9 +153,11 @@ async function main(): Promise<void> {
   saveModelPreference(getPanelSizeStorage(), initialModel)
   panel.setModelLabel(initialModel)
   chat.setCurrentModel(initialModel)
-  void characterPanel.setCurrentModel(initialModel)
-  window.api.reportStatus('随机动作模式')
+  await characterPanel.waitUntilReady()
+  await characterPanel.setCurrentModel(initialModel)
+    .catch((error) => console.error(error))
   window.api.reportModel(initialModel, true)
+  window.api.reportRendererReady('随机动作模式')
 }
 
 main().catch(showFatalError)

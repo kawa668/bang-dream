@@ -158,6 +158,17 @@ docs/           设计和实施记录
 resources/      应用图标
 ```
 
+## 交接文档
+
+- `AGENTS.md`：长期目标、架构原则和开发规则。
+- `HANDOFF.md`：当前状态、已验证内容、遗留问题和下一步。
+- `docs/architecture.md`：当前真实架构和数据流。
+- `docs/decisions.md`：关键决策和历史取舍。
+- `docs/feature-status.md`：功能实现和验证状态。
+- `docs/troubleshooting.md`：已知问题和排障记录。
+
+`docs/superpowers/` 中的内容主要是历史设计和实施记录，不代表当前实现状态。
+
 ## 常见问题
 
 ### TTS 提示参考音频不存在

@@ -1,0 +1,325 @@
+# 项目交接
+
+更新时间：2026-11-30
+仓库：`https://github.com/kawa668/bang-dream.git`
+分支：`main`
+当前稳定基线：`6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`
+标签：`v0.1.0-review-hardening`
+
+本次提交在稳定基线上加入恢复提示时序修复、交接文档和 GitHub Actions
+检查工作流，详见本文件“最近已完成工作”。
+
+## 一、项目目标
+
+项目是一个 Windows Electron 桌面 Live2D 角色应用，当前功能包括：
+
+- 透明、置顶、鼠标穿透的 Live2D 输出窗口。
+- 26 套 Live2D 模型，模型右键控制面板集成聊天、语音、AI 设置和角色/动作。
+- OpenAI 兼容聊天、SSE 流式回复、历史记忆和五套固定人格。
+- GPT-SoVITS 语音合成、Faster Whisper 语音识别和语音对话开关。
+- 基于回复关键词的表情动作联动。
+- OBS 窗口捕获输出。
+
+## 二、当前状态
+
+当前不是“从零开发”阶段，也不是继续做大规模重构的阶段。项目已完成一轮
+正确性、稳定性、安全性和工程性优化，并建立了 review-hardening 基线。
+
+本轮增加了 renderer-ready 状态交付时序修复、交接文档和 Windows CI 检查
+工作流。没有修改产品功能范围、配置结构、模型资源或运行环境。
+
+## 三、最近已完成工作
+
+优化提交范围：
+
+```text
+a04aa3b..6d0de41
+```
+
+主要修复/改进：
+
+- 修复启动默认模型覆盖当前角色并可能导致历史丢失。
+- 阻止输入控件触发数字模型快捷键。
+- JSON 记忆和配置采用串行队列、原子写入和损坏文件备份。
+- 配置数值边界校验、旧配置迁移、API Key 解密失败可恢复。
+- 角色/音色/会话切换改为串行事务并隔离旧 generation 事件。
+- 聊天 requestId 隔离，忙碌错误不再污染当前回复气泡。
+- STT 串行化、超时、录音 pointerup/blur 释放竞态修复。
+- TTS 子进程提前退出、请求超时和退出清理。
+- SSE 尾部事件和 UTF-8 跨 chunk 修复。
+- AudioPlayer 停止时正确 settle 所有队列 Promise。
+- 生产资源路径、启动 fatal UI、导航/媒体权限和单实例锁。
+- 删除确认无用途的代码，统一模型家族映射。
+- README 和优化计划文档更新。
+
+最新 P2 修复：
+
+- `f56b4ed fix: clarify missing API configuration`
+- Base URL 为空时不再发起相对 URL 请求。
+- 提示用户先配置 Base URL 和模型名，API Key 按服务需要填写。
+
+补充真实环境验收（2026-11-29 20:13-20:28）：
+
+- F2 -> `event`、F1 -> `casual` 均完成真实切换。
+- 输入框聚焦后输入数字 `2`，模型未切换。
+- 损坏配置/历史连续三轮均生成备份并继续启动。
+- 本地 OpenAI 兼容端点完成真实流式 UI、请求和 memory user/assistant 顺序验证。
+- AI 回复后自动触发 GPT-SoVITS；状态到“正在合成语音”后回到“语音服务空闲”。
+- 正常关闭后 Electron、GPT-SoVITS 和测试端点均退出，端口无监听。
+
+恢复提示修复（2026-11-29 20:47 左右）：
+
+- 新增 `RendererStatusQueue`，恢复状态在 renderer-ready 前按序排队。
+- `CharacterPanel.waitUntilReady()` 等待模型清单初始化完成。
+- renderer 完成状态监听和首次角色状态后才发送 `renderer:ready`。
+- 隔离生产环境约 `455ms` 显示聊天历史恢复提示，早于 15 秒随机动作。
+
+补充真实环境验收（2026-11-30 09:36-09:50）：
+
+- 使用隔离目录 `D:\AGENT\live\.manual-userdata-20261130` 启动生产窗口。
+- 使用公开的 `https://text.pollinations.ai/openai` 完成无 API Key 的外部
+  OpenAI 兼容流式验收，renderer 实际收到 `start`、3 次 `delta` 和
+  `complete`。
+- 外部回复的 `memory.json` 严格按 user -> assistant 顺序写入。
+- 使用本地 OpenAI 兼容端点完成真实麦克风的
+  STT -> LLM -> TTS -> 播放结束闭环；最终识别为“今天天气不错”，GPT-SoVITS
+  状态到达“正在合成语音”/“正在播放语音”后回到“语音服务空闲”。
+- 正常关闭后 Electron、GPT-SoVITS、Faster Whisper 和测试端点均退出；
+  `9222`、`9880`、`9881`、`18990` 无监听。
+- 验收用的隔离目录和临时配置/历史已清理。
+
+OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
+
+- 首次使用旧路径 `https://opencode.ai/zen/go/v1` 返回
+  `HTTP 401 Invalid credential`。
+- 按 OpenCode Go 当前文档改用
+  `https://opencode.ai/inference/go/openai/v1`，重新保存有效的 Console
+  API Key 后鉴权通过。
+- 外部流式请求收到 `start`、`delta: 鉴权成功` 和
+  `complete: 鉴权成功`，`memory.json` 的 user -> assistant 顺序正确。
+- 使用该带鉴权外部 LLM 完成真实麦克风闭环：
+  `STT: 今天天气不错` -> LLM 流式回复 -> GPT-SoVITS 合成 -> 播放 -> idle。
+- 助手最终回复：
+  `嗯，阳光很温暖。这样的天气，很适合练习吉他呢。`
+- 隔离配置中只有 `apiKeyEncrypted`，没有明文 `apiKey` 属性；测试结束后隔离
+  目录和加密凭据均已删除。
+
+文档提交：
+
+- `6d0de41 docs: record completed optimization plan`
+
+## 四、最近验证结果
+
+### 最后一次代码检查
+
+时间：2026-11-30
+命令：
+
+```powershell
+& 'C:\Program Files\nodejs\npm.cmd' run typecheck
+& 'C:\Program Files\nodejs\npm.cmd' run test
+& 'C:\Program Files\nodejs\npm.cmd' run build
+```
+
+结果：
+
+- TypeScript：通过
+- Vitest：34 个测试文件，172/172 项通过
+- Electron 生产构建在受控沙箱外通过；沙箱内仍复现既有
+  `out/renderer/assets` 清理 `EPERM`
+- 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包
+
+### 真实环境验收
+
+详见：
+
+- `docs/acceptance/2026-11-29-real-environment.md`
+
+确认通过：
+
+- 生产启动、透明窗口、Live2D 渲染。
+- 单实例锁。
+- 右键面板打开、拖动、缩放、页签切换。
+- F1-F4、数字键模型切换和输入框防误触。
+- OBS 窗口捕获。
+- GPT-SoVITS 启动、权重加载、WAV 合成。
+- Faster Whisper `/health`、参考音频转写、手动麦克风识别。
+- `memory.json` 写入。
+- 损坏配置/记忆备份并继续启动。
+- 正常关闭后端口 9880/9881 清理。
+
+## 五、尚未完全验证的事项
+
+不要把以下内容写成已完全通过：
+
+1. 外部 OpenAI 兼容服务目前覆盖无鉴权公开端点和 OpenCode Go；其他第三方
+   Provider 的鉴权、兼容性和流式行为没有逐一验收。
+2. 黑祥、墨提斯等非默认组合没有逐个人格/音色/模型组合验收。
+3. 26 套模型没有逐套真实加载、动作和贴图验收。
+4. Windows 安装器、干净机器安装、升级和签名未验证。
+5. 长时间运行的性能、内存和 GPU 稳定性未验证。
+
+## 六、当前已知问题与风险
+
+### P1/P2 级、尚未修复
+
+- `ElectronAudioSink` 固定 30 秒播放超时；长音频可能误报超时。
+- 模型快速切换没有完整取消框架，旧加载和新加载可能出现最后完成者获胜。
+- `main/index.ts` 仍较大，负责窗口、IPC、服务和协调装配。
+- `OutfitId` 当前是 `string`，不是封闭联合类型。
+- 模型清单在多个 UI 入口重复读取，当前本地 I/O 成本有限。
+- 状态/动作 IPC 仍有回环式设计，当前功能正确但维护性一般。
+- renderer 崩溃只重置交互状态，没有自动恢复 UI。
+
+### 工程/发布风险
+
+- GitHub Actions 本地工作流已添加，尚未在远程仓库实际运行观察。
+- 没有自动安装器、自动更新、签名和发布流水线。
+- 没有完整 CSP 和 Electron E2E 自动化。
+- 没有 Git LFS；仓库包含模型素材，素材授权和发布范围需要人工确认。
+- `vendor/live2d.min.js` 构建 warning 保留。
+- GPT-SoVITS 权重、Whisper 模型和训练音频不在仓库；干净环境需要单独配置。
+
+### 历史设计冲突
+
+- 早期文档提到独立控制台窗口，但当前已合并为模型右键面板。
+- 早期文档提到 MediaPipe 摄像头动捕，但当前源码没有实现。
+- 早期文档有些状态仍写“待实施”，不代表当前未完成；以当前源码和
+  `docs/feature-status.md` 为准。
+
+## 七、已确定、不要重复讨论的决策
+
+已确认：
+
+- 单窗口 + 模型右键面板。
+- 面板可拖动、可缩放。
+- 面板位置不持久化，打开时按模型位置重新放置。
+- 面板不跟随模型。
+- 五个固定角色和固定默认音色映射。
+- LLM 配置全局，不按角色保存覆盖。
+- 切换角色清空聊天历史。
+- 主进程掌握 API Key、文件、HTTP、子进程和安全权限。
+- JSON 写入串行原子化。
+- requestId + generation 隔离聊天事件。
+- TTS/STT lazy start，应用管理的子进程在退出时清理。
+- 当前不实现摄像头动捕、唇形同步、Wake Word、RAG 和安装器。
+
+详细理由见 `docs/decisions.md`。
+
+## 八、下一步行动
+
+### 优先级 1：补完真实环境验收缺口
+
+状态：核心真实环境验收已完成。公开外部端点、OpenCode Go 鉴权、本地和外部
+LLM 语音闭环均通过。剩余工作主要是提交当前改动并在远程运行 CI。
+
+具体任务：
+
+1. 使用隔离用户目录启动：
+
+```powershell
+.\node_modules\.bin\electron.cmd . `
+  --user-data-dir="D:\AGENT\live\.manual-userdata"
+```
+
+实际操作前确认 `.manual-userdata` 是测试目录，不能指向真实
+`%APPDATA%\live2d-mutsumi-streaming`。
+
+2. F1-F4 和输入框数字键保护已完成补充验收，记录见
+   `docs/acceptance/2026-11-29-real-environment.md`。
+
+3. 损坏配置恢复提示已完成修复和验证：
+   - 在隔离目录创建损坏 `config.json`。
+   - 启动后观察全局状态文本。
+   - 检查 `src/main/index.ts` 的 `queueOutputStatus` /
+     `sendToOutput('app:status')` 和 `src/renderer/src/main.ts` 的启动状态上报。
+   - 当前通过 renderer-ready 握手和 `RendererStatusQueue` 按序投递。
+   - 验证记录见 `docs/acceptance/2026-11-29-real-environment.md`。
+
+4. 使用带 API Key 的真实第三方/外部 OpenAI 兼容服务发送一条流式消息：
+   - 确认 start/delta/complete。
+   - 确认 `memory.json` 中 user/assistant 顺序正确。
+   - 不要把 API Key 写入文档或日志。
+   - 已使用 OpenCode Go 完成鉴权、流式回复和 memory 顺序验证。
+
+5. 验证语音闭环：
+   - 使用本地 OpenAI 兼容端点的真实麦克风 STT -> LLM -> TTS 已完成。
+   - 使用带鉴权的 OpenCode Go LLM 重跑同一闭环已完成。
+
+完成标准：上述结果有明确命令、日志或截图/录制记录，并与“未验证”清单逐项
+对应。
+
+### 优先级 2：增加 CI
+
+目标：让每个提交/PR 自动执行：
+
+```text
+npm ci
+npm run typecheck
+npm run test
+npm run build
+```
+
+当前已在 `.github/workflows/check.yml` 配置 Windows runner、npm 缓存、
+类型检查、测试和构建。下一步是推送并观察远程执行。
+
+### 优先级 3：发布工程
+
+目标：形成可交付的 Windows 构建。
+
+需要单独决策：
+
+- electron-builder、electron-forge 或其他打包方案。
+- 安装包/便携包形态。
+- 图标、版本号、签名和更新策略。
+- 模型素材、GPT-SoVITS、Whisper 和训练音频的授权/分发范围。
+
+不要在未完成这一步前宣称“可直接发布安装”。
+
+## 九、新对话启动方式
+
+建议新对话第一条消息直接写明：
+
+> 先读取 `AGENTS.md` 和 `HANDOFF.md`，然后按 HANDOFF 的“下一步行动”继续。
+> 不要重新阅读完整聊天历史；先不要修改功能代码，先汇报你理解的当前状态和
+> 准备执行的下一批任务。
+
+优先读取：
+
+1. `AGENTS.md`
+2. `HANDOFF.md`
+3. `docs/architecture.md`
+4. `docs/feature-status.md`
+5. `docs/decisions.md`
+6. `docs/development.md`
+7. `docs/troubleshooting.md`
+
+只有以下情况才读取 `docs/superpowers/specs/` 或
+`docs/superpowers/plans/`：
+
+- 需要追溯某个功能为什么这样设计。
+- 需要了解历史方案和被放弃的方案。
+- 需要核对早期验收/实施记录。
+
+## 十、新对话必须注意的坑
+
+- 不要使用真实 `%APPDATA%\live2d-mutsumi-streaming` 做测试。
+- 恢复提示已通过 renderer-ready 验证；后续改动必须保留送达顺序测试。
+- 快捷键状态要以对应日期和验收记录为准；F1/F2 已由 2026-11-29 补充验收更新。
+- 不要把早期 MediaPipe 设计当成当前功能。
+- 不要把旧文档的“待实施”当成当前状态。
+- 不要在未得到确认时修改“角色切换清空历史”规则。
+- 不要为了清理构建 warning 破坏 Live2D classic runtime。
+- 不要提交 API Key、权重、训练音频、临时用户数据或验收缓存。
+- 任何代码修改都要先确认当前 Git 状态并保留已有用户修改。
+
+## 十一、文档索引
+
+- `docs/README.md`：文档阅读规则和历史文档边界。
+- `docs/architecture.md`：当前架构、数据流、IPC 和模块职责。
+- `docs/decisions.md`：关键决策、放弃方案、暂缓项。
+- `docs/development.md`：环境、启动、测试、模型和隔离用户目录。
+- `docs/feature-status.md`：功能实现与验证状态矩阵。
+- `docs/troubleshooting.md`：故障排查和踩坑记录。
+- `docs/acceptance/2026-11-29-real-environment.md`：最近一次真实环境验收摘要。
+- `docs/superpowers/`：历史设计/计划，不作为当前唯一真相。

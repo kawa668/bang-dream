@@ -1,0 +1,341 @@
+# 当前架构
+
+本文描述当前代码，而不是早期设计稿。
+
+## 总体形态
+
+应用只有一个 Electron `BrowserWindow`。这个窗口同时承担：
+
+- 透明 Live2D 输出画面。
+- 模型右键控制面板。
+- 聊天、语音、AI 设置和角色/动作 UI。
+
+当前没有独立控制台窗口，也没有多窗口同步。
+
+```text
+BrowserWindow
+├── canvas#live2d-canvas
+│   └── Live2DRenderer (PixiJS + pixi-live2d-display/cubism2)
+├── #control-panel
+│   ├── 聊天 ChatPanel
+│   ├── 语音 VoicePanel
+│   ├── AI SettingsPanel
+│   └── 角色/动作 CharacterPanel
+└── audio#voice-audio
+          │
+          │ preload: window.api
+          ▼
+Electron 主进程
+├── 窗口、快捷键、鼠标穿透、权限和导航安全
+├── ConfigService + safeStorage
+├── ChatSessionController / ChatManager / ConversationManager
+├── JSONMemoryStore + SerialTaskQueue + 原子 JSON 写入
+├── TTSManager / GPTSoVITSProvider / AudioPlayer
+├── STTManager / FasterWhisperProvider
+└── GPT-SoVITS / Faster Whisper 子进程
+```
+
+## 目录职责
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/main/index.ts` | 应用启动、窗口、单实例锁、权限、导航、全局快捷键、IPC、鼠标穿透、各服务装配 |
+| `src/main/config.ts` | 配置默认值、读取、迁移、原子保存、API Key 加密/解密和配置视图 |
+| `src/main/configValidation.ts` | LLM 设置保存边界校验 |
+| `src/main/rendererStatusQueue.ts` | renderer-ready 前的状态排队和按序投递 |
+| `src/main/storage/serialJsonFile.ts` | 串行任务队列和临时文件 + rename 原子写入 |
+| `src/main/memory/memoryStore.ts` | `memory.json` 读取、追加、清空和损坏文件备份恢复 |
+| `src/main/chat/` | LLM 请求、会话、角色切换、请求隔离和模型上报路由 |
+| `src/main/voice/` | TTS/STT 管理器、Provider、音频队列和 Python 子进程启动器 |
+| `src/main/security/trustedRenderer.ts` | 仅允许精确 renderer URL 的导航/权限判断 |
+| `src/main/windowInteraction.ts` | 根据模型、面板和拖拽状态决定是否拦截鼠标 |
+| `src/preload/api.ts` | 通过 contextBridge 暴露 IPC API |
+| `src/renderer/src/main.ts` | 渲染进程启动与各 UI 组件装配 |
+| `src/renderer/src/live2d.ts` | Live2D 加载、缩放、拖动、命中测试、动作和边界上报 |
+| `src/renderer/src/modelManager.ts` | 加载模型清单、选择模型、切换模型 |
+| `src/renderer/src/controlPanel.ts` | 右键面板打开/关闭、页签、拖动、缩放、智能放置 |
+| `src/renderer/src/chatPanel.ts` | 聊天显示、历史加载、请求事件、录音和 STT 结果处理 |
+| `src/renderer/src/voicePanel.ts` | 语音开关、音色选择和语音对话开关 |
+| `src/renderer/src/settingsPanel.ts` | LLM Base URL、API Key、模型、温度和上下文设置 |
+| `src/renderer/src/characterPanel.ts` | 26 套模型分组和动作列表 |
+| `src/shared/` | 角色、音色、模型分类、表情、聊天类型和请求 ID |
+| `scripts/prepare-models.ts` | 从外部 Live2D 源目录生成模型资源和 `manifest.json` |
+| `scripts/asr_api.py` | Faster Whisper FastAPI 服务 |
+
+## 启动流程
+
+1. 主进程请求 Electron 单实例锁；第二实例退出并唤起已有窗口。
+2. `ConfigService` 读取 `app.getPath('userData')/config.json`。
+3. 配置损坏时备份为 `config.json.corrupt-<timestamp>` 并返回默认配置。
+4. 校验并迁移旧配置；必要时原子写回规范化配置。
+5. 创建 TTS、STT、内存存储和 `ChatSessionController`。
+6. 从 `memory.json` 读取最近历史并恢复到当前会话。
+7. 创建透明输出窗口和 preload。
+8. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
+9. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
+10. 主进程投递启动期间排队的配置/历史恢复状态，再继续后续运行状态。
+11. renderer 首次上报模型；主进程只更新语音模型追踪，不把首次模型上报当作
+    用户角色切换。
+12. 注册 F1-F4 全局快捷键和鼠标穿透轮询。
+
+## 聊天数据流
+
+```text
+ChatPanel
+  -> window.api.sendChatMessage(requestId, text)
+  -> ipcMain 'chat:send'
+  -> ChatSessionController.send()
+  -> ChatManager
+  -> ConversationManager 追加用户消息
+  -> OpenAICompatibleProvider POST <baseUrl>/chat/completions
+  -> chat:start
+  -> chat:delta (可多次)
+  -> chat:complete
+```
+
+规则：
+
+- 同一 ChatManager 在流式回复期间有 `busy` 锁。
+- 新消息在忙碌时返回错误，不启动第二次请求。
+- 用户消息在 `chat:start` 时写入 `memory.json`。
+- 助手消息只在完整回复成功且非空时写入。
+- 空回复会作为错误处理，不会写入助手历史。
+- 缺失 Base URL 时在请求前抛出可操作提示，不调用 `fetch`。
+- Provider 兼容 `text/event-stream` 和非流式 JSON。
+- SSE 尾部无换行和跨 UTF-8 chunk 均有专门处理。
+- 请求使用外部 `AbortSignal` 和超时 `AbortController`；主动取消不产生错误事件。
+
+`memory.json` 中只有：
+
+```ts
+{
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: number
+}
+```
+
+它没有按角色分目录。角色切换时会清空记忆，因此当前角色与历史保持一致。
+
+## 角色、音色和模型
+
+固定角色：
+
+| CharacterId | 显示名 | 默认音色 |
+| --- | --- | --- |
+| `mutsumi` | 若叶睦 | `若叶睦` |
+| `anon` | 千早爱音 | `千早爱音` |
+| `sakiko-white` | 白祥 | `白祥` |
+| `sakiko-black` | 黑祥 | `黑祥` |
+| `mortis` | 墨提斯 | `墨提斯` |
+
+模型家族映射：
+
+- `037_*` -> `anon`
+- `341_*` -> `sakiko-white`
+- 其他模型 -> `mutsumi`
+
+`ChatSessionController` 使用单调递增的 generation：
+
+- 切换角色时创建新会话。
+- 旧请求被取消。
+- 旧 generation 的迟到事件被丢弃。
+- 新配置和 memory 清空按事务顺序提交；失败时保留旧会话。
+
+当前业务规则：切换角色会清空聊天历史。不要把它误认为缺陷，除非用户明确要求
+改变产品规则。
+
+## 配置
+
+配置路径：
+
+```text
+%APPDATA%\live2d-mutsumi-streaming\config.json
+```
+
+实际 Electron userData 路径以 `app.getPath('userData')` 为准。手动测试应使用：
+
+```text
+--user-data-dir=<绝对测试目录>
+```
+
+核心结构：
+
+```ts
+interface AppConfig {
+  llm: {
+    baseUrl: string
+    apiKeyEncrypted: string
+    sessionId: string
+    model: string
+    temperature: number
+    timeoutMs: number
+    maxHistory: number
+  }
+  voice: {
+    enabled: boolean
+    selectedVoice: VoiceId
+    ttsEndpoint: string
+    sttEndpoint: string
+    whisperModel: string
+    sttPrecision: string
+    sttTimeoutMs: number
+    sttTranscriptionTimeoutMs: number
+    gptSovitsDir: string
+    trainingAudioDir: string
+    startupTimeoutMs: number
+    voiceConversationEnabled: boolean
+  }
+  currentCharacter: CharacterId
+}
+```
+
+默认关键值：
+
+- LLM 模型：`deepseek-v4-flash`
+- temperature：`0.8`
+- LLM timeout：`30000ms`
+- maxHistory：`20`
+- TTS endpoint：`http://127.0.0.1:9880`
+- STT endpoint：`http://127.0.0.1:9881`
+- Whisper model：`large-v3-turbo`
+- STT 启动超时：`600000ms`
+- STT 转写超时：`120000ms`
+- TTS 启动超时：`300000ms`
+- 默认 GPT-SoVITS 目录：`D:\GPT-SOVITS\GPT-SoVITS-v2pro-20250604-nvidia50\GPT-SoVITS-v2pro-20250604-nvidia50`
+- 默认训练音频目录：`D:\GPT-SOVITS\训练音频`
+
+API Key 不通过 `LLMSettingsView` 返回给 renderer；renderer 只拿到
+`hasApiKey` 和可选的解密错误信息。保存时空 API Key 表示保留原值。
+
+## IPC 边界
+
+### renderer -> main，单向 `send`
+
+- 窗口/模型：`status`、`renderer:ready`、`model:changed`、`model:switch-request`、
+  `model:bounds`、`panel:bounds`、`panel:interaction`、`drag-state`
+- 动作：`action:play`
+- 聊天：`chat:send`、`chat:clear`
+- 语音：`voice:set-enabled`、`voice:set-voice`、`voice:set-conversation`、
+  `voice:playback-ended`、`voice:playback-error`
+- STT：`stt:transcribe`
+
+### renderer -> main，`invoke`
+
+- `chat:history`
+- `voice:get`
+- `config:get`
+- `config:save`
+
+### main -> renderer
+
+- 模型/动作/状态：`model:switch`、`action:play`、`app:status`
+- 聊天：`chat:start`、`chat:delta`、`chat:complete`、`chat:error`、
+  `chat:clear`
+- 角色：`character:changed`
+- 语音：`voice:play`、`voice:stop`、`voice:state`
+- STT：`stt:result`、`stt:state`
+- 表情动作：`ai:expression`
+
+所有 IPC 通过 preload 白名单包装，不向 renderer 暴露 Node/Electron API。
+
+## 音频链路
+
+### TTS
+
+```text
+chat:complete
+  -> TTSManager.speak()
+  -> 检查 voice.enabled
+  -> 检查权重和参考音频
+  -> 探测/启动 GPT-SoVITS
+  -> 加载当前音色权重
+  -> /tts 合成 WAV
+  -> ElectronAudioSink / AudioPlayer
+  -> renderer <audio>
+```
+
+默认 TTS 服务未运行时会使用：
+
+```text
+<gptSovitsDir>\runtime\python.exe <gptSovitsDir>\api_v2.py ...
+```
+
+端口从 `voice.ttsEndpoint` 推导。应用自己的子进程会被管理并在关闭时退出；
+应用探测到的外部服务不会被错误地强制接管。
+
+`ElectronAudioSink` 当前使用固定 `30000ms` 播放等待超时。这是已知暂缓项，
+长音频可能需要重新评估。
+
+### STT
+
+```text
+按住麦克风
+  -> renderer MediaRecorder
+  -> Uint8Array over IPC
+  -> STTManager.transcribe()
+  -> 探测/启动 Faster Whisper
+  -> POST /transcribe
+  -> stt:result
+  -> 填入输入框或直接发送（语音对话开启时）
+```
+
+STT 同时只允许一个活动请求，并带有转写超时和子进程启动超时。
+
+## 窗口与鼠标穿透
+
+输出窗口：
+
+- `transparent: true`
+- `frame: false`
+- `alwaysOnTop: true`
+- `resizable: false`
+- 初始覆盖主显示器工作区
+
+主进程每 30ms 检查：
+
+- 光标是否在模型边界内。
+- 是否在面板边界内。
+- 是否正在拖动模型。
+- 是否正在拖动或缩放面板。
+
+满足任一条件时拦截鼠标；否则使用 `setIgnoreMouseEvents(true)` 恢复穿透。
+
+## 面板
+
+- 默认尺寸：`420x620`
+- 最小尺寸：`320x360`
+- 视口安全边距：`12px`
+- 尺寸保存键：`control-panel.size`
+- 活跃页签保存键：`control-panel.active-tab`
+- 模型偏好保存键：`control-panel.model`
+- 面板位置不保存
+- 面板打开时根据点击位置和模型边界选择左右空间较大的一侧
+- 拖动/缩放结束后上报最新边界；拖动不持久化坐标
+
+## 安全边界
+
+当前已有：
+
+- `contextIsolation: true`
+- `nodeIntegration: false`
+- preload 白名单 API
+- 精确 renderer URL 导航检查
+- 拒绝新窗口
+- 媒体权限只允许可信主 frame
+- 单实例锁
+- API Key 使用 `safeStorage`
+- 403/失控导航防护和启动 fatal UI
+
+当前没有完整 CSP 策略，也没有正式安装包、更新签名或发布流程。
+
+## 构建产物
+
+```text
+out/main/index.js
+out/preload/index.js
+out/renderer/...
+```
+
+`out/` 可重新生成，不是安装包。`vendor/live2d.min.js` 是 classic script，
+构建时会保留既有 warning，不能据此判定构建失败。

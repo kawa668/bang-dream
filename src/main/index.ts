@@ -35,6 +35,7 @@ import {
   type WindowInteractionState
 } from './windowInteraction'
 import { isTrustedRendererUrl } from './security/trustedRenderer'
+import { RendererStatusQueue } from './rendererStatusQueue'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -60,7 +61,6 @@ let audioPlayer: AudioPlayer | null = null
 let audioSink: ElectronAudioSink | null = null
 let memoryStore: JSONMemoryStore | null = null
 let quitting = false
-const pendingStatusMessages: string[] = []
 const rendererEntryUrl = pathToFileURL(
   join(__dirname, '../renderer/index.html')
 ).href
@@ -105,14 +105,12 @@ function sendToOutput(channel: string, payload?: unknown): void {
   outputWindow.webContents.send(channel, payload)
 }
 
-function queueOutputStatus(message: string): void {
-  pendingStatusMessages.push(message)
-}
+const outputStatusQueue = new RendererStatusQueue((message) => {
+  sendToOutput('app:status', message)
+})
 
-function flushPendingStatusMessages(): void {
-  for (const message of pendingStatusMessages.splice(0)) {
-    sendToOutput('app:status', message)
-  }
+function queueOutputStatus(message: string): void {
+  outputStatusQueue.enqueue(message)
 }
 
 function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): void {
@@ -142,7 +140,6 @@ function createOutputWindow(): BrowserWindow {
   })
   outputWindow = win
   resetOutputInteractionState(win)
-  win.webContents.on('did-finish-load', flushPendingStatusMessages)
   const guardNavigation = (event: Electron.Event, url: string): void => {
     if (!isTrustedRendererUrl(
       url,
@@ -348,11 +345,16 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     chatSessionController.restore(past.map(({ role, content }) => ({ role, content })))
   }
 
-  createOutputWindow()
-
   ipcMain.on('status', (_event, status: string) => {
     sendToOutput('app:status', status)
   })
+
+  ipcMain.on('renderer:ready', (event, initialStatus: unknown) => {
+    if (!isTrustedOutput(event.sender) || typeof initialStatus !== 'string') return
+    outputStatusQueue.markReady(initialStatus)
+  })
+
+  createOutputWindow()
 
   ipcMain.on('action:play', (_event, action: string) => {
     sendToOutput('action:play', action)

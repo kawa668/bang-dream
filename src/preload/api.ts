@@ -18,6 +18,9 @@ const api = {
   reportStatus: (status: string): void => {
     ipcRenderer.send('status', status)
   },
+  reportRendererReady: (initialStatus: string): void => {
+    ipcRenderer.send('renderer:ready', initialStatus)
+  },
   onStatus: (callback: (status: string) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: string): void => callback(status)
     ipcRenderer.on('app:status', listener)

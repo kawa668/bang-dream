@@ -13,6 +13,7 @@ declare global {
     api: {
       onModelSwitch: (callback: (id: OutfitId) => void) => () => void
       reportStatus: (status: string) => void
+      reportRendererReady: (initialStatus: string) => void
       onStatus: (callback: (status: string) => void) => () => void
       playAction: (action: string) => void
       onActionPlay: (callback: (action: string) => void) => () => void

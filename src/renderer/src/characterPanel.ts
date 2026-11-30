@@ -16,6 +16,7 @@ export class CharacterPanel {
   private currentModel: OutfitId | null = null
   private actions: string[] = []
   private renderSequence = 0
+  private readonly ready: Promise<void>
 
   constructor(private readonly root: HTMLElement) {
     this.root.innerHTML = `
@@ -28,7 +29,11 @@ export class CharacterPanel {
         <div id="panel-action-groups"></div>
       </section>
     `
-    void this.refresh()
+    this.ready = this.refresh()
+  }
+
+  waitUntilReady(): Promise<void> {
+    return this.ready
   }
 
   async refresh(): Promise<void> {
