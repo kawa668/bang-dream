@@ -34,8 +34,15 @@ export class Live2DRenderer {
     this.resize()
   }
 
-  async load(modelJsonUrl: string): Promise<void> {
+  async load(
+    modelJsonUrl: string,
+    isCurrent: () => boolean = () => true
+  ): Promise<boolean> {
     const model = await Live2DModel.from(modelJsonUrl, { autoInteract: false })
+    if (!isCurrent()) {
+      model.destroy()
+      return false
+    }
     model.anchor.set(0.5, 0.5)
     if (this.model) {
       this.position = { x: this.model.x, y: this.model.y }
@@ -45,6 +52,7 @@ export class Live2DRenderer {
     this.app.stage.addChild(model)
     this.resize()
     this.reportBounds()
+    return true
   }
 
   playMotion(group: string): boolean {

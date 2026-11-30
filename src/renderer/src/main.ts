@@ -71,7 +71,8 @@ async function main(): Promise<void> {
   const localShortcutIds: OutfitId[] = ['casual', 'event', 'school_summer', 'school_winter']
   const switchModel = (id: OutfitId): void => {
     void modelManager.switchModel(id)
-      .then(async () => {
+      .then(async (applied) => {
+        if (!applied) return
         saveModelPreference(getPanelSizeStorage(), id)
         window.api.reportModel(id, false)
         panel.setModelLabel(id)

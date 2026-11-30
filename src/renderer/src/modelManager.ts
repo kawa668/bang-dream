@@ -5,6 +5,7 @@ import { fetchModelManifest } from './models'
 export class ModelManager {
   private descriptors = new Map<OutfitId, ModelDescriptor>()
   private current: OutfitId | null = null
+  private switchSequence = 0
 
   constructor(private readonly renderer: Live2DRenderer) {}
 
@@ -18,11 +19,16 @@ export class ModelManager {
     await this.switchModel(initial)
   }
 
-  async switchModel(id: OutfitId): Promise<void> {
+  async switchModel(id: OutfitId): Promise<boolean> {
     const descriptor = this.descriptors.get(id)
     if (!descriptor) throw new Error(`Unknown model: ${id}`)
-    await this.renderer.load(descriptor.modelJsonUrl)
-    this.current = id
+    const sequence = ++this.switchSequence
+    const applied = await this.renderer.load(
+      descriptor.modelJsonUrl,
+      () => sequence === this.switchSequence
+    )
+    if (applied) this.current = id
+    return applied
   }
 
   getCurrent(): OutfitId | null {

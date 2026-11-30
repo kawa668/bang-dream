@@ -52,7 +52,7 @@ Electron 主进程
 | `src/preload/api.ts` | 通过 contextBridge 暴露 IPC API |
 | `src/renderer/src/main.ts` | 渲染进程启动与各 UI 组件装配 |
 | `src/renderer/src/live2d.ts` | Live2D 加载、缩放、拖动、命中测试、动作和边界上报 |
-| `src/renderer/src/modelManager.ts` | 加载模型清单、选择模型、切换模型 |
+| `src/renderer/src/modelManager.ts` | 加载模型清单、选择模型、切换模型和最新请求隔离 |
 | `src/renderer/src/controlPanel.ts` | 右键面板打开/关闭、页签、拖动、缩放、智能放置 |
 | `src/renderer/src/chatPanel.ts` | 聊天显示、历史加载、请求事件、录音和 STT 结果处理 |
 | `src/renderer/src/voicePanel.ts` | 语音开关、音色选择和语音对话开关 |
@@ -144,6 +144,13 @@ ChatPanel
 
 当前业务规则：切换角色会清空聊天历史。不要把它误认为缺陷，除非用户明确要求
 改变产品规则。
+
+模型切换采用“最新请求获胜”：
+
+- 每次有效切换递增序号。
+- 模型加载完成后只有当前序号可以挂载到 Live2D 舞台。
+- 过期模型直接销毁，不更新当前模型、偏好、聊天角色或主进程会话。
+- 最新请求失败时保留此前成功的模型，不让更早的过期请求回填。
 
 ## 配置
 

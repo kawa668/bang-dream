@@ -91,11 +91,11 @@ npm run build
 - 语音 Provider、TTS/STT 生命周期、音频队列和进程退出。
 - 可信 renderer URL、媒体权限边界和鼠标穿透。
 
-最近一次有效结果（2026-11-29）：
+最近一次有效结果（2026-11-30）：
 
 ```text
 TypeScript: pass
-Vitest: 34 files, 172/172 tests passed
+Vitest: 35 files, 176/176 tests passed
 electron-vite build: pass
 ```
 
