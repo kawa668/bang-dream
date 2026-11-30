@@ -519,6 +519,14 @@ npm run check
 D:\AGENT\live\.manual-userdata-persona-verify-20261130
 ```
 
+启动命令：
+
+```powershell
+.\node_modules\.bin\electron.cmd . `
+  --user-data-dir="D:\AGENT\live\.manual-userdata-persona-verify-20261130" `
+  --remote-debugging-port=9223
+```
+
 启动在 renderer 阶段前失败：
 
 ```text
