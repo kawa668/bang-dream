@@ -57,7 +57,13 @@ export class RelationshipTurnTracker {
       requestId: turn.requestId,
       candidate: turn.candidate,
       canCommit
-    }).then(() => undefined).catch(this.options.onError)
+    }).then(() => undefined).catch((error: unknown) => {
+      try {
+        this.options.onError(error)
+      } catch {
+        // Reporting must not reject the serialized commit tail.
+      }
+    })
     this.tail = this.tail.then(commit)
   }
 

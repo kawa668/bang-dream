@@ -238,4 +238,41 @@ describe('relationship turn tracker', () => {
     expect(errors).toEqual([failure])
     expect(commit).toHaveBeenCalledTimes(2)
   })
+
+  it('keeps the commit tail fulfilled when the error reporter throws', async () => {
+    const failure = new Error('disk full')
+    const commit = vi.fn()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(true)
+    const tracker = new RelationshipTurnTracker({
+      snapshot: () => createEmptyRelationshipMemory(),
+      commit
+    }, {
+      isCurrent: () => true,
+      onError: () => {
+        throw new Error('reporter failed')
+      }
+    })
+
+    tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'failed-write',
+      userText: '继续'
+    })
+    tracker.complete('failed-write')
+    await expect(tracker.waitForIdle()).resolves.toBeUndefined()
+
+    tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'next-write',
+      userText: '请记住我们一起练习吉他'
+    })
+    tracker.complete('next-write')
+    await expect(tracker.waitForIdle()).resolves.toBeUndefined()
+
+    expect(commit).toHaveBeenCalledTimes(2)
+    expect(commit.mock.calls[1]?.[0].requestId).toBe('next-write')
+  })
 })
