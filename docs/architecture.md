@@ -57,7 +57,7 @@ Electron 主进程
 | `src/shared/relationshipMemory.ts` | 关系记忆类型、空数据、阶段阈值和根文件类型 |
 | `src/main/chat/relationshipMemoryStore.ts` | `relationships.json` 加载、根损坏备份、记录净化、串行提交和原子保存 |
 | `src/main/chat/relationshipTurnTracker.ts` | 等待历史关系写入完成、隔离过期 generation、追踪成功回复并串行提交 |
-| `src/main/chat/relationshipExtraction.ts` | 从用户消息提取称呼、喜欢、不喜欢和明确备注，过滤敏感/超长值并合并限制 |
+| `src/main/chat/relationshipExtraction.ts` | 从用户消息提取有界称呼、偏好和单句备注；拒绝凭据、健康/医疗事实、提示词注入和角色冒充内容 |
 | `src/main/voice/` | TTS/STT 管理器、Provider、音频队列和 Python 子进程启动器 |
 | `src/main/security/trustedRenderer.ts` | 仅允许精确 renderer URL 的导航/权限判断 |
 | `src/main/windowInteraction.ts` | 根据模型、面板和拖拽状态决定是否拦截鼠标 |
@@ -143,7 +143,7 @@ close: 12 个及以上成功回复
 4. 提交前再次检查当前状态；重复 `requestId` 直接丢弃。
 5. `RelationshipMemoryStore.commit()` 在串行队列中合并记录并原子写入。
 6. 关系写入失败只写错误日志并投递状态提示，不把聊天 complete、历史写入或
-   TTS 变成错误事件。
+   TTS 变成错误事件；错误 reporter 自身抛错也会被隔离，保持提交 tail fulfilled。
 
 错误、空回复、主动取消、过期 generation、无效候选和重复 requestId 不计入
 `completedTurns`，也不更新用户事实。
@@ -224,8 +224,9 @@ interface RelationshipMemoryFile {
 - 只由 `RelationshipMemoryStore` 在主进程读写。
 - 通过 `SerialTaskQueue` 串行处理提交，并用临时文件 + rename 原子保存。
 - `lastCompletedRequestId` 用于去重，重复回复不会重复计数。
-- 用户事实经过非空、长度上限和敏感词过滤；无效单条记录加载时重置为空，其他
-  角色记录保留。
+- 用户事实只提取到第一个句子/分句标点，经过非空、长度上限过滤，并拒绝常见
+  API key/token、健康/医疗事实及明显提示词注入或角色冒充内容；无效单条记录
+  加载时重置为空，其他角色记录保留。
 - JSON 根结构损坏时备份原文件并恢复空记录；备份成功后通过 renderer-ready 状态
   队列提示。
 - `chat:clear` 和角色切换只清空聊天历史，不清空关系记忆。

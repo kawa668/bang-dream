@@ -495,6 +495,17 @@ npm run check
 - 错误、空回复、取消、过期 generation 和重复 requestId 不提交。
 - 关系写入失败不把聊天 complete、历史写入或 TTS 变成错误。
 
+### 2026-11-30 关系记忆安全与队列修复
+
+修复提交：`e400e23`，基于 `279f82f`。
+
+- 备注只提取到首个句子/分句标点；明显提示词注入和角色冒充内容不会进入记忆。
+- 常见 API/token 凭据格式及明确健康、过敏和医疗事实会被拒绝；普通偏好和事实仍可保留。
+- 存储失败后即使错误 reporter 抛错，`waitForIdle()` 仍正常完成，下一次提交继续执行。
+- 完整 `npm run check`：TypeScript 通过，44 个测试文件、243/243 项通过，生产构建通过。
+- 构建保留既有 `vendor/live2d.min.js` classic-script warning；本次没有新增生产 GUI
+  验收或远程 CI 结论。
+
 ### 真实 LLM 单轮盲评
 
 - Endpoint：`https://text.pollinations.ai/openai`。

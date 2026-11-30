@@ -44,6 +44,8 @@
   互动方式；完整 System Prompt 不暴露给 renderer。
 - `src/main/chat/relationshipMemoryStore.ts`：按角色保存轻量关系记忆，
   负责串行原子写入、重复请求去重和损坏根文件备份。
+- `src/main/chat/relationshipExtraction.ts`：只提取有界关系事实，拒绝凭据、
+  健康/医疗事实和明显指令或角色冒充内容。
 - `src/model/`：将 Live2D 原始资源整理为 Cubism 2 `model.json`。
 - `scripts/`：模型准备脚本和 Faster Whisper ASGI 服务。
 - `tests/`：Vitest 测试，按 chat、voice、renderer、main、shared 分层。
@@ -77,7 +79,8 @@
     相关改动必须做生产启动和 OBS 回归。
 11. 关系记忆只在主进程读写，不通过 preload/IPC 暴露给 renderer。只有当前
     generation 的成功非空回复可以提交计数；错误、空回复、取消、过期和重复
-    requestId 都不得提交。
+    requestId 都不得提交。关系事实限制在单个标点边界内，并拒绝凭据、健康/
+    医疗事实和明显的提示词注入；错误 reporter 抛异常不得破坏后续提交队列。
 
 ## 已确认的交互约束
 
@@ -99,11 +102,12 @@ npm run check
 Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码失败。遇到该
 错误时，应在受控的沙箱外重跑完整检查，并记录证据。
 
-最近一次有效完整验证（2026-11-30，`cea4193`）：
+最近一次有效完整验证（2026-11-30，`e400e23`）：
 
 - TypeScript 类型检查通过。
-- 44 个测试文件，240/240 项测试通过。
+- 44 个测试文件，243/243 项测试通过。
 - Electron 生产构建通过。
+- 关系记忆抽取和 reporter 异常隔离有新增回归测试。
 - 本执行环境未完成生产 GUI 验收：Electron 在 renderer 前因 GPU 进程
   `-1073741515` 退出，软件回退也失败。
 - 无 API Key 公开端点的 15 个单轮盲评样本均正确归属；低情绪、技术问题和
