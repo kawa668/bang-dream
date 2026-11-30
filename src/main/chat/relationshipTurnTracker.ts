@@ -71,6 +71,11 @@ export class RelationshipTurnTracker {
   }
 
   async waitForIdle(): Promise<void> {
-    await this.tail
+    let tail = this.tail
+    for (;;) {
+      await tail
+      if (this.tail === tail) return
+      tail = this.tail
+    }
   }
 }

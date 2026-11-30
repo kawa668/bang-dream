@@ -117,6 +117,57 @@ describe('relationship turn tracker', () => {
     expect(commit).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps waiting when a commit is chained while waitForIdle is pending', async () => {
+    const resolvers: Array<() => void> = []
+    const settledCommits: number[] = []
+    const commit = vi.fn(() => new Promise<boolean>((resolve) => {
+      resolvers.push(() => {
+        settledCommits.push(resolvers.length)
+        resolve(true)
+      })
+    }))
+    const tracker = new RelationshipTurnTracker({
+      snapshot: () => createEmptyRelationshipMemory(),
+      commit
+    }, {
+      isCurrent: () => true,
+      onError: () => {}
+    })
+
+    tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'first',
+      userText: '继续'
+    })
+    tracker.complete('first')
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1))
+
+    let idleDone = false
+    const idle = tracker.waitForIdle()
+    void idle.then(() => {
+      idleDone = true
+    })
+
+    tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'second',
+      userText: '继续'
+    })
+    tracker.complete('second')
+    resolvers[0]()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(idleDone).toBe(false)
+
+    resolvers[1]()
+    await idle
+
+    expect(commit).toHaveBeenCalledTimes(2)
+    expect(settledCommits).toEqual([1, 2])
+  })
+
   it('invalidates a write already queued behind a delayed commit', async () => {
     const resolvers: Array<() => void> = []
     const commit = vi.fn((input: Parameters<RelationshipMemoryStorage['commit']>[0]) => {
