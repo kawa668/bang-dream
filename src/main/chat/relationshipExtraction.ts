@@ -51,20 +51,26 @@ function mergeList(current: string[], incoming: string[], limit: number): string
   return [...new Set([...current, ...incoming])].slice(-limit)
 }
 
+function retainedValues(values: string[]): string[] {
+  return values.filter(isRetainedMemoryValue)
+}
+
 export function mergeRelationshipCandidate(
   memory: CharacterRelationshipMemory,
   candidate: RelationshipCandidate,
   requestId: string,
   now: number
 ): CharacterRelationshipMemory {
-  const preferredName = candidate.preferredName ?? memory.preferredName
+  const preferredName = isRetainedMemoryValue(candidate.preferredName)
+    ? candidate.preferredName
+    : memory.preferredName
   return {
     completedTurns: memory.completedTurns + 1,
     lastCompletedRequestId: requestId,
     ...(preferredName ? { preferredName } : {}),
-    likes: mergeList(memory.likes, candidate.likes, 12),
-    dislikes: mergeList(memory.dislikes, candidate.dislikes, 12),
-    notes: mergeList(memory.notes, candidate.notes, 6),
+    likes: mergeList(memory.likes, retainedValues(candidate.likes), 12),
+    dislikes: mergeList(memory.dislikes, retainedValues(candidate.dislikes), 12),
+    notes: mergeList(memory.notes, retainedValues(candidate.notes), 6),
     updatedAt: now
   }
 }

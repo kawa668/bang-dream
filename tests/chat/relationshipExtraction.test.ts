@@ -50,4 +50,47 @@ describe('relationship extraction', () => {
     expect(merged.notes[0]).toBe('旧记录-1')
     expect(extractRelationshipCandidate(`请记住${'x'.repeat(121)}`).notes).toEqual([])
   })
+
+  it('rejects sensitive direct candidate values at the merge boundary', () => {
+    const memory = {
+      ...createEmptyRelationshipMemory(),
+      preferredName: '小羽',
+      likes: ['吉他'],
+      dislikes: ['吵闹'],
+      notes: ['旧记录']
+    }
+    const merged = mergeRelationshipCandidate(memory, {
+      preferredName: '我的密码',
+      likes: ['api key', 'token'],
+      dislikes: ['身份证'],
+      notes: ['健康']
+    }, 'req-sensitive', 300)
+
+    expect(merged.preferredName).toBe('小羽')
+    expect(merged.likes).toEqual(['吉他'])
+    expect(merged.dislikes).toEqual(['吵闹'])
+    expect(merged.notes).toEqual(['旧记录'])
+  })
+
+  it('rejects overlong direct candidate values at the merge boundary', () => {
+    const memory = {
+      ...createEmptyRelationshipMemory(),
+      preferredName: '小羽',
+      likes: ['吉他'],
+      dislikes: ['吵闹'],
+      notes: ['旧记录']
+    }
+    const overlong = 'x'.repeat(121)
+    const merged = mergeRelationshipCandidate(memory, {
+      preferredName: overlong,
+      likes: [overlong],
+      dislikes: [overlong],
+      notes: [overlong]
+    }, 'req-overlong', 400)
+
+    expect(merged.preferredName).toBe('小羽')
+    expect(merged.likes).toEqual(['吉他'])
+    expect(merged.dislikes).toEqual(['吵闹'])
+    expect(merged.notes).toEqual(['旧记录'])
+  })
 })
