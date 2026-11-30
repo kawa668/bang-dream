@@ -35,7 +35,8 @@
 ## 长期架构
 
 - `src/main/`：Electron 主进程，负责窗口、配置、持久化、IPC、LLM、
-  TTS、STT 和子进程生命周期。
+  TTS、STT 和子进程生命周期。renderer IPC 注册集中在 `ipcHandlers.ts`，
+  `index.ts` 负责启动和服务装配。
 - `src/preload/`：通过 `contextBridge` 暴露最小化的 `window.api`。
 - `src/renderer/`：渲染进程，包含 Live2D 画布和模型右键控制面板。
 - `src/shared/`：角色、音色、模型、聊天、情绪和请求 ID 等共享类型/逻辑。
@@ -92,8 +93,9 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
 最近一次有效完整验证（2026-11-30）：
 
 - TypeScript 类型检查通过。
-- 38 个测试文件，187/187 项测试通过。
+- 39 个测试文件，195/195 项测试通过。
 - Electron 生产构建通过。
+- 隔离生产环境验证 renderer 状态、模型切换和 AI 配置读取 IPC 通过。
 - 仍存在 `vendor/live2d.min.js` classic script 打包警告。
 
 ## 文档索引

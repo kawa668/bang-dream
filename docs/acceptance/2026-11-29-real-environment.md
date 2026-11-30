@@ -429,3 +429,31 @@ D:\AGENT\live\.manual-userdata-20261130-output-window
 - DevTools `Page.crash` 后页面重新加载，`readyState` 为 `complete`。
 - 恢复后模型标签仍为 `casual`，状态为 `当前服装：casual，可用动作 57 个`。
 - 正常关闭后相关端口均无监听，隔离目录已删除。
+
+### 主进程 IPC 注册拆分回归
+
+使用生产构建和独立目录：
+
+```text
+D:\AGENT\live\.manual-userdata-ipc-20261130-1359
+```
+
+验证方式：
+
+1. 使用 `--remote-debugging-port=9222` 连接生产 renderer。
+2. 通过 `window.api.reportStatus()` 发送状态，并等待 `onStatus()` 收到相同
+   文本。
+3. 通过 `window.api.requestModelSwitch('event')` 触发真实模型切换。
+4. 通过 `window.api.getConfig()` 读取 AI 配置视图。
+
+结果：
+
+- 状态回环收到 `IPC验收-20261130-1359`。
+- 面板模型标签从 `casual` 更新为 `event`。
+- 切换前后 canvas 均为 `2562x1530`，Live2D 保持渲染。
+- `config:get` 返回 `baseUrl`、模型、角色、温度、超时、历史和
+  `hasApiKey` 字段，没有明文 API Key。
+- 自动化覆盖 21 个通道注册，以及 renderer-ready、聊天、音色切换、播放回执、
+  历史读取和配置保存分支。
+- TypeScript 通过；39 个测试文件，195/195 项通过；生产构建通过。
+- 正常关闭后 `9222` 无监听，隔离目录已删除。

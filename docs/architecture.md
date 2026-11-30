@@ -39,7 +39,8 @@ Electron 主进程
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/main/index.ts` | 应用启动、单实例锁、权限、全局快捷键、IPC、鼠标穿透、各服务装配 |
+| `src/main/index.ts` | 应用启动、单实例锁、权限、全局快捷键、鼠标穿透、各服务装配 |
+| `src/main/ipcHandlers.ts` | renderer 到 main 的 21 个 IPC 通道注册和行为接线 |
 | `src/main/outputWindow.ts` | BrowserWindow 配置、图标、preload 和页面加载 |
 | `src/main/outputWindowWiring.ts` | 导航限制、新窗口拒绝、renderer 恢复和关闭清理 |
 | `src/main/config.ts` | 配置默认值、读取、迁移、原子保存、API Key 加密/解密和配置视图 |
@@ -73,14 +74,15 @@ Electron 主进程
 4. 校验并迁移旧配置；必要时原子写回规范化配置。
 5. 创建 TTS、STT、内存存储和 `ChatSessionController`。
 6. 从 `memory.json` 读取最近历史并恢复到当前会话。
-7. `outputWindow.ts` 创建透明输出窗口和 preload，并由 wiring 安装导航和恢复
+7. `registerIpcHandlers()` 注册 renderer IPC，并通过 getter/回调取得当前服务。
+8. `outputWindow.ts` 创建透明输出窗口和 preload，并由 wiring 安装导航和恢复
    监听。
-8. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
-9. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
-10. 主进程投递启动期间排队的配置/历史恢复状态，再继续后续运行状态。
-11. renderer 首次上报模型；主进程只更新语音模型追踪，不把首次模型上报当作
+9. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
+10. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
+11. 主进程投递启动期间排队的配置/历史恢复状态，再继续后续运行状态。
+12. renderer 首次上报模型；主进程只更新语音模型追踪，不把首次模型上报当作
     用户角色切换。
-12. 注册 F1-F4 全局快捷键和鼠标穿透轮询。
+13. 注册 F1-F4 全局快捷键和鼠标穿透轮询。
 
 ## 聊天数据流
 
@@ -249,6 +251,14 @@ API Key 不通过 `LLMSettingsView` 返回给 renderer；renderer 只拿到
 - 表情动作：`ai:expression`
 
 所有 IPC 通过 preload 白名单包装，不向 renderer 暴露 Node/Electron API。
+
+renderer -> main 的通道注册集中在 `src/main/ipcHandlers.ts`。主进程传入
+`ipcMain` 和接线上下文，上下文只暴露发送状态、可信来源检查、renderer-ready
+标记、交互状态、当前服务 getter、配置 getter 和错误日志。这样可以在不启动
+Electron 的测试中验证通道和关键行为。
+
+本次拆分保持现有权限语义：只有 `renderer:ready` 检查可信 sender；其他通道的
+安全加固不在搬家重构中顺手改变。
 
 ## 音频链路
 

@@ -8,7 +8,8 @@
 
 当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、WAV
 播放超时修复、renderer 有限自动恢复、输出窗口边界拆分、交接文档和 GitHub
-Actions 检查工作流。远程 Windows CI 已首次通过，详见本文件“最近已完成工作”。
+Actions 检查工作流，并继续拆出主进程 IPC 注册。远程 Windows CI 已首次通过，
+详见本文件“最近已完成工作”。
 
 ## 一、项目目标
 
@@ -146,6 +147,16 @@ renderer 崩溃恢复：
 - 新增窗口接线测试，覆盖导航拦截和崩溃重载/关闭取消。
 - 生产启动和 `Page.crash` 回归继续通过。
 
+主进程 IPC 注册拆分：
+
+- `ipcHandlers.ts` 集中注册当前 21 个 renderer IPC 通道。
+- `main/index.ts` 只通过 getter 和回调注入当前服务、可信来源检查、状态队列、
+  交互状态和错误日志。
+- 现有行为保持不变，没有在本轮增加新的 sender 权限校验。
+- 新增 `tests/main/ipcHandlers.test.ts`，覆盖完整通道清单、renderer-ready、
+  聊天、音色切换、播放回执、历史读取和配置保存分支。
+- 隔离生产环境下状态回环、`event` 模型切换和 `config:get` 均通过。
+
 ## 四、最近验证结果
 
 ### 最后一次代码检查
@@ -162,9 +173,11 @@ renderer 崩溃恢复：
 结果：
 
 - TypeScript：通过
-- Vitest：38 个测试文件，187/187 项通过
+- Vitest：39 个测试文件，195/195 项通过
 - Electron 生产构建在受控沙箱外通过；沙箱内仍复现既有
   `out/renderer/assets` 清理 `EPERM`
+- 隔离生产环境：状态 IPC 回环、模型切换到 `event`、AI 配置读取通过；
+  canvas 保持 `2562x1530`
 - 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包
 
 ### 真实环境验收
@@ -201,8 +214,8 @@ renderer 崩溃恢复：
 
 ### P1/P2 级、尚未修复
 
-- `main/index.ts` 仍负责 IPC 注册和跨服务装配；输出窗口边界已拆分，后续应按
-  独立服务继续小步拆解。
+- `main/index.ts` 仍负责启动流程和跨服务装配；IPC 注册和输出窗口边界已拆出，
+  后续如继续拆分必须保持独立边界和小步验证。
 - `OutfitId` 当前是 `string`，不是封闭联合类型。
 - 模型清单在多个 UI 入口重复读取，当前本地 I/O 成本有限。
 - 状态/动作 IPC 仍有回环式设计，当前功能正确但维护性一般。
@@ -343,6 +356,8 @@ npm run build
 
 - 不要使用真实 `%APPDATA%\live2d-mutsumi-streaming` 做测试。
 - 恢复提示已通过 renderer-ready 验证；后续改动必须保留送达顺序测试。
+- renderer IPC 注册已迁到 `ipcHandlers.ts`，不要重新把 21 个通道内联回
+  `main/index.ts`。
 - 快捷键状态要以对应日期和验收记录为准；F1/F2 已由 2026-11-29 补充验收更新。
 - 不要把早期 MediaPipe 设计当成当前功能。
 - 不要把旧文档的“待实施”当成当前状态。

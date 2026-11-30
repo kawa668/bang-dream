@@ -5,18 +5,11 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session } from 'electron'
 import type { ChatEvent } from './chat/chatManager'
 import { ChatSessionController } from './chat/chatSessionController'
-import { handleModelReport } from './chat/modelChangeRouter'
 import { OpenAICompatibleProvider } from './chat/llmProvider'
 import { ConfigService } from './config'
-import { validateLLMSettingsSave } from './configValidation'
 import { ElectronSecretStore } from './electronSecretStore'
-import {
-  selectRecentChatHistory,
-  type AppConfig,
-  type LLMSettingsSave
-} from '../shared/chat'
-import type { SttStateMessage, VoiceId, VoiceStateMessage } from '../shared/voice'
-import { isVoiceId } from '../shared/voice'
+import type { AppConfig } from '../shared/chat'
+import type { SttStateMessage, VoiceStateMessage } from '../shared/voice'
 import { detectEmotion } from '../shared/emotion'
 import { GPTSoVITSProvider } from './voice/gptSoVITSProvider'
 import { FasterWhisperProvider } from './voice/fasterWhisperProvider'
@@ -36,6 +29,7 @@ import {
 import { isTrustedRendererUrl } from './security/trustedRenderer'
 import { RendererStatusQueue } from './rendererStatusQueue'
 import { createOutputWindow as createOutputWindowInstance } from './outputWindow'
+import { registerIpcHandlers } from './ipcHandlers'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -307,133 +301,22 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     chatSessionController.restore(past.map(({ role, content }) => ({ role, content })))
   }
 
-  ipcMain.on('status', (_event, status: string) => {
-    sendToOutput('app:status', status)
-  })
-
-  ipcMain.on('renderer:ready', (event, initialStatus: unknown) => {
-    if (!isTrustedOutput(event.sender) || typeof initialStatus !== 'string') return
-    outputStatusQueue.markReady(initialStatus)
+  registerIpcHandlers(ipcMain, {
+    sendToOutput,
+    isTrustedOutput,
+    markRendererReady: (initialStatus) => outputStatusQueue.markReady(initialStatus),
+    interactionState,
+    getChatSessionController: () => chatSessionController,
+    getVoiceManager: () => voiceManager,
+    getSttManager: () => sttManager,
+    getAudioSink: () => audioSink,
+    getMemoryStore: () => memoryStore,
+    getConfigService: () => configService,
+    getAppConfig: () => appConfig,
+    writeErrorLog
   })
 
   createOutputWindow()
-
-  ipcMain.on('action:play', (_event, action: string) => {
-    sendToOutput('action:play', action)
-  })
-
-  ipcMain.on('model:changed', (_event, payload: { id?: string; initial?: boolean }) => {
-    if (!payload || typeof payload.id !== 'string') return
-    void handleModelReport(
-      { id: payload.id, initial: payload.initial },
-      chatSessionController!,
-      { trackModel: (id) => voiceManager?.trackModel(id) }
-    ).catch(writeErrorLog)
-  })
-
-  ipcMain.on('model:switch-request', (_event, id: string) => {
-    sendToOutput('model:switch', id)
-  })
-
-  ipcMain.on('model:bounds', (_event, bounds: { x: number; y: number; width: number; height: number }) => {
-    interactionState.modelBounds = bounds
-  })
-
-  ipcMain.on('panel:bounds', (_event, bounds: {
-    x: number
-    y: number
-    width: number
-    height: number
-  } | null) => {
-    interactionState.panelBounds = bounds
-  })
-
-  ipcMain.on('panel:interaction', (_event, active: boolean) => {
-    interactionState.panelInteracting = Boolean(active)
-  })
-
-  ipcMain.on('drag-state', (_event, dragging: boolean) => {
-    interactionState.dragging = dragging
-  })
-
-  ipcMain.on('chat:send', (_event, payload: { requestId: string; text: string }) => {
-    if (!payload?.requestId || typeof payload.text !== 'string') return
-    void chatSessionController?.send(payload.requestId, payload.text)
-  })
-
-  ipcMain.on('chat:clear', (_event, payload: { requestId: string }) => {
-    if (!payload?.requestId) return
-    void chatSessionController?.clear(payload.requestId)
-  })
-
-  ipcMain.handle('chat:history', async () => {
-    const entries = (await memoryStore?.load()) ?? []
-    return selectRecentChatHistory(entries, appConfig?.llm.maxHistory ?? 0)
-  })
-
-  ipcMain.handle('voice:get', (_event, requestId: string) => (
-    voiceManager?.stateMessage(requestId) ?? null
-  ))
-
-  ipcMain.on('stt:transcribe', (_event, payload: {
-    requestId: string
-    audio: Uint8Array
-  }) => {
-    if (!payload?.requestId) return
-    void sttManager?.transcribe(payload.audio, payload.requestId)
-  })
-
-  ipcMain.on('voice:set-enabled', (_event, payload: {
-    requestId: string
-    enabled: boolean
-  }) => {
-    if (!payload?.requestId) return
-    void voiceManager?.setEnabled(Boolean(payload.enabled), payload.requestId)
-  })
-
-  ipcMain.on('voice:set-voice', (_event, payload: {
-    requestId: string
-    voiceId: VoiceId
-  }) => {
-    if (!payload?.requestId || !isVoiceId(payload.voiceId)) return
-    void chatSessionController?.switchToVoice(payload.voiceId, payload.requestId)
-  })
-
-  ipcMain.on('voice:set-conversation', (_event, payload: {
-    requestId: string
-    enabled: boolean
-  }) => {
-    if (!payload?.requestId) return
-    voiceManager?.setVoiceConversation(Boolean(payload.enabled))
-  })
-
-  ipcMain.on('voice:playback-ended', (_event, payload: {
-    requestId: string
-    playbackId: string
-  }) => {
-    audioSink?.handlePlaybackEnded(payload.playbackId)
-  })
-
-  ipcMain.on('voice:playback-error', (_event, payload: {
-    requestId: string
-    playbackId: string
-    message: string
-  }) => {
-    audioSink?.handlePlaybackError(payload.playbackId, payload.message)
-  })
-
-  ipcMain.handle('config:get', () => {
-    if (!configService || !appConfig) return null
-    return configService.toView(appConfig)
-  })
-
-  ipcMain.handle('config:save', async (_event, save: LLMSettingsSave) => {
-    if (!configService || !appConfig) return null
-    const validated = validateLLMSettingsSave(save)
-    const nextConfig = configService.applySave(appConfig, validated)
-    await chatSessionController?.updateConfig(nextConfig)
-    return appConfig ? configService.toView(appConfig) : null
-  })
 
   setInterval(() => {
     if (!outputWindow || !interactionState.modelBounds) return

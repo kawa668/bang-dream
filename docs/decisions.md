@@ -365,3 +365,18 @@ JSON 语法损坏时：
 
 拆分的首要目标是让窗口安全与恢复行为可以单独测试，同时保持现有窗口外观、
 透明置顶、鼠标穿透和 OBS 捕获不变。
+
+## 22. IPC 注册采用注入式独立模块
+
+**状态：已采用**
+
+- renderer -> main 的现有 21 个通道集中注册在 `src/main/ipcHandlers.ts`。
+- `registerIpcHandlers(ipc, context)` 接收 `ipcMain` 和最小接线上下文，不直接
+  读取 `main/index.ts` 的全局变量。
+- 上下文通过 getter 取得当前聊天、语音、STT、音频、记忆和配置服务，避免服务
+  重建后持有旧对象。
+- `main/index.ts` 继续负责启动顺序和真实服务装配。
+- 测试使用 fake `on/handle` 验证通道清单和关键行为，不启动 Electron。
+
+本轮是保持行为不变的边界拆分。没有增加新的 IPC，也没有改变 sender 权限
+语义；安全加固必须另立任务并补充对应行为测试。
