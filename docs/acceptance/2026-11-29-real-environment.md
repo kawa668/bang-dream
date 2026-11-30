@@ -397,3 +397,21 @@ D:\AGENT\live\.manual-userdata-20261130-switch
 
 该结果验证主进程计时逻辑；既有真实 GPT-SoVITS -> renderer 播放闭环继续作为
 IPC 和 `<audio>` 播放链路证据。
+
+### renderer 崩溃恢复
+
+使用生产构建和独立目录：
+
+```text
+D:\AGENT\live\.manual-userdata-20261130-recovery
+```
+
+通过 `--remote-debugging-port=9222` 连接 renderer 后执行 DevTools
+`Page.crash`：
+
+- 崩溃前标签为 `casual`，状态为 `随机动作模式`。
+- 约 3.5 秒后重新连接，页面 `readyState` 为 `complete`。
+- 模型标签恢复为 `casual`，canvas 宽度为 `2562`。
+- 全局状态恢复为 `当前服装：casual，可用动作 57 个`。
+- 证明有限退避策略能够重新加载 renderer 并恢复 Live2D UI。
+- 正常关闭后 `9222`、`9880`、`9881`、`18990` 均无监听，隔离目录已删除。

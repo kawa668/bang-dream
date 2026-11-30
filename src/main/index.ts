@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session } from 'electron'
 import type { ChatEvent } from './chat/chatManager'
 import { ChatSessionController } from './chat/chatSessionController'
 import { handleModelReport } from './chat/modelChangeRouter'
@@ -36,6 +36,7 @@ import {
 } from './windowInteraction'
 import { isTrustedRendererUrl } from './security/trustedRenderer'
 import { RendererStatusQueue } from './rendererStatusQueue'
+import { RendererRecoveryPolicy } from './rendererRecovery'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -140,6 +141,20 @@ function createOutputWindow(): BrowserWindow {
   })
   outputWindow = win
   resetOutputInteractionState(win)
+  const recovery = new RendererRecoveryPolicy(
+    () => {
+      if (quitting || win.isDestroyed()) return
+      win.webContents.reload()
+    },
+    {
+      onExhausted: () => {
+        if (quitting || win.isDestroyed()) return
+        const message = '渲染进程异常，自动恢复 3 次后仍未稳定。请关闭并重新启动应用。'
+        void writeErrorLog(new Error(message))
+        dialog.showErrorBox('Live2D 渲染进程异常', message)
+      }
+    }
+  )
   const guardNavigation = (event: Electron.Event, url: string): void => {
     if (!isTrustedRendererUrl(
       url,
@@ -157,11 +172,17 @@ function createOutputWindow(): BrowserWindow {
   if (devUrl) win.loadURL(devUrl)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
   win.on('closed', () => {
+    recovery.dispose()
     resetOutputInteractionState(win)
     if (outputWindow === win) outputWindow = null
   })
-  win.webContents.on('render-process-gone', () => {
+  win.webContents.on('did-finish-load', () => {
+    recovery.handleLoaded()
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
     resetOutputInteractionState(win)
+    if (quitting || win.isDestroyed() || details.reason === 'clean-exit') return
+    recovery.handleGone()
   })
   return win
 }

@@ -279,7 +279,6 @@ JSON 语法损坏时：
 - 语音打断、Wake Word、唇形同步。
 - 把整个 `main/index.ts` 拆成多个服务的大规模重构。
 - 将 `OutfitId` 改成全局封闭联合类型的大规模 IPC 改造。
-- 自动恢复 renderer 崩溃并循环 reload。
 - Git LFS、Windows 安装器、自动更新、CI 发布流水线；这些需要独立设计和
   发布流程决策。
 
@@ -335,3 +334,22 @@ JSON 语法损坏时：
 - `tests/voice/electronAudioSink.test.ts`
 
 该方案不增加 renderer 到主进程的新 IPC，也不依赖浏览器先报告音频时长。
+
+## 20. renderer 崩溃采用有限退避恢复
+
+**状态：已采用**
+
+- 非正常 renderer 退出后最多自动重载 3 次。
+- 重载延迟依次为 500ms、1s、2s，避免立即形成高频率循环。
+- 页面加载后必须稳定运行 30 秒才清零恢复次数。
+- 应用退出、窗口销毁和 `clean-exit` 不触发重载。
+- 重载耗尽后停止恢复，写入错误日志并显示一次原生错误提示。
+- 不采用无上限自动 reload。
+
+实现位置：
+
+- `src/main/rendererRecovery.ts`
+- `src/main/index.ts`
+- `tests/main/rendererRecovery.test.ts`
+
+隔离生产环境已使用 DevTools `Page.crash` 验证页面重新加载并恢复 Live2D UI。

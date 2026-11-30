@@ -95,7 +95,7 @@ npm run build
 
 ```text
 TypeScript: pass
-Vitest: 36 files, 181/181 tests passed
+Vitest: 37 files, 185/185 tests passed
 electron-vite build: pass
 ```
 

@@ -43,6 +43,7 @@ Electron 主进程
 | `src/main/config.ts` | 配置默认值、读取、迁移、原子保存、API Key 加密/解密和配置视图 |
 | `src/main/configValidation.ts` | LLM 设置保存边界校验 |
 | `src/main/rendererStatusQueue.ts` | renderer-ready 前的状态排队和按序投递 |
+| `src/main/rendererRecovery.ts` | renderer 非正常退出后的有限退避恢复 |
 | `src/main/storage/serialJsonFile.ts` | 串行任务队列和临时文件 + rename 原子写入 |
 | `src/main/memory/memoryStore.ts` | `memory.json` 读取、追加、清空和损坏文件备份恢复 |
 | `src/main/chat/` | LLM 请求、会话、角色切换、请求隔离和模型上报路由 |
@@ -308,6 +309,14 @@ STT 同时只允许一个活动请求，并带有转写超时和子进程启动�
 - 是否正在拖动或缩放面板。
 
 满足任一条件时拦截鼠标；否则使用 `setIgnoreMouseEvents(true)` 恢复穿透。
+
+renderer 非正常退出时：
+
+- 立即清除模型、面板和拖拽交互状态。
+- 应用退出、窗口销毁和 `clean-exit` 不自动重载。
+- 其他原因按 500ms、1s、2s 退避重载，最多 3 次。
+- 每次加载后稳定运行 30 秒才清零恢复次数。
+- 重载耗尽后停止自动恢复，写入错误日志并显示一次原生错误提示。
 
 ## 面板
 
