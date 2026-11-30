@@ -53,7 +53,7 @@
 | 语音/STT 端口清理 | 已实现 + 已验证 | 正常关闭后 9880/9881 关闭 |
 | Windows 安装器 | 未实现 | 当前只有 `out/` 构建目录 |
 | 自动更新 | 未实现 | 无 updater |
-| GitHub Actions/PR CI | 已实现 + 未验证 | `.github/workflows/check.yml` 已添加，尚未在远程仓库实际运行 |
+| GitHub Actions/PR CI | 已实现 + 已验证 | `.github/workflows/check.yml` 在 Windows runner 上首次运行通过（`46358413513`） |
 | 完整 CSP | 未实现 | 当前只有导航、权限和 preload 限制 |
 | Electron E2E 自动化 | 未实现 | 当前真实窗口行为依赖人工验收 |
 | 摄像头面部/身体/手部动捕 | 未实现/历史设计 | 早期设计提到 MediaPipe，但当前源码没有 MediaPipe 依赖或映射模块 |
@@ -94,11 +94,11 @@
 - `memory.json` 写入。
 - 损坏文件备份、继续启动和恢复提示可见性。
 - 正常关闭后的语音端口清理。
+- GitHub Actions Windows 检查工作流实际运行通过。
 
 ### 未形成充分真实环境证据
 
 - OpenCode Go 之外的其他第三方 OpenAI 兼容 Provider。
-- GitHub Actions 在远程仓库的实际执行结果。
 - 黑祥、墨提斯等非默认模型下的完整角色/语音组合。
 - 长时间运行稳定性和内存/GPU 增长。
 - 所有 26 套模型的逐套加载、贴图、动作和表情。

@@ -6,8 +6,8 @@
 当前稳定基线：`6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`
 标签：`v0.1.0-review-hardening`
 
-本次提交在稳定基线上加入恢复提示时序修复、交接文档和 GitHub Actions
-检查工作流，详见本文件“最近已完成工作”。
+当前 `main` 在稳定基线上加入恢复提示时序修复、交接文档和 GitHub Actions
+检查工作流。远程 Windows CI 已首次通过，详见本文件“最近已完成工作”。
 
 ## 一、项目目标
 
@@ -108,6 +108,11 @@ OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
 
 - `6d0de41 docs: record completed optimization plan`
 
+恢复提示、交接文档和 CI：
+
+- `4371cbc fix: deliver startup status after renderer ready`
+- GitHub Actions `Check` 运行 `46358413513` 在 Windows runner 上通过。
+
 ## 四、最近验证结果
 
 ### 最后一次代码检查
@@ -173,7 +178,8 @@ OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
 
 ### 工程/发布风险
 
-- GitHub Actions 本地工作流已添加，尚未在远程仓库实际运行观察。
+- GitHub Actions 已首次远程通过；后续提交仍需持续观察，避免工作流随依赖或
+  环境变化失效。
 - 没有自动安装器、自动更新、签名和发布流水线。
 - 没有完整 CSP 和 Electron E2E 自动化。
 - 没有 Git LFS；仓库包含模型素材，素材授权和发布范围需要人工确认。
@@ -261,7 +267,8 @@ npm run build
 ```
 
 当前已在 `.github/workflows/check.yml` 配置 Windows runner、npm 缓存、
-类型检查、测试和构建。下一步是推送并观察远程执行。
+类型检查、测试和构建。远程运行 `46358413513` 已首次通过；后续维护重点是
+随依赖升级持续观察 Windows runner 的结果。
 
 ### 优先级 3：发布工程
 

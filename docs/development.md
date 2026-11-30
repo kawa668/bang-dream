@@ -224,7 +224,7 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 
 - 没有自动安装器、自动更新和发布签名。
 - 已有 `.github/workflows/check.yml`，会在 Windows runner 上执行
-  `npm ci`、类型检查、测试和构建；尚未在远程仓库实际运行验证。
+  `npm ci`、类型检查、测试和构建；远程运行 `46358413513` 已首次通过。
 - 没有完整 CSP。
 - 没有 Git LFS 配置。
 - 没有 Electron E2E 测试；当前真实窗口行为仍需人工验收。
