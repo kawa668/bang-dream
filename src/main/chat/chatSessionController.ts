@@ -5,6 +5,8 @@ import {
   profileForCharacter
 } from '../../shared/characterProfiles'
 import type { CharacterId, CharacterProfile } from '../../shared/characterProfiles'
+import { buildCharacterSystemPrompt } from '../../shared/characterPrompt'
+import { createEmptyRelationshipMemory } from '../../shared/relationshipMemory'
 import type { VoiceId } from '../../shared/voice'
 import { ChatManager } from './chatManager'
 import type { ChatEvent } from './chatManager'
@@ -223,7 +225,8 @@ export class ChatSessionController {
 
   private createSession(config: AppConfig, generation: number): ChatSession {
     const profile = profileForCharacter(config.currentCharacter)
-    const conversation = new ConversationManager(config.llm.maxHistory, profile.systemPrompt)
+    const conversation = new ConversationManager(config.llm.maxHistory, () =>
+      buildCharacterSystemPrompt(profile, createEmptyRelationshipMemory()))
     const provider = this.options.createProvider(config, profile)
     const chat = new ChatManager(conversation, provider, (event) => {
       if (!this.disposed && generation === this.generation) {

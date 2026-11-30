@@ -13,7 +13,6 @@ export interface CharacterProfile {
   id: CharacterId
   name: string
   defaultVoice: VoiceId
-  systemPrompt: string
   background: string
   personality: string[]
   speechStyle: string[]

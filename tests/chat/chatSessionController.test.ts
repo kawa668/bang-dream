@@ -12,6 +12,8 @@ import {
   DEFAULT_VOICE_FOR_CHARACTER,
   profileForCharacter
 } from '../../src/shared/characterProfiles'
+import { buildCharacterSystemPrompt } from '../../src/shared/characterPrompt'
+import { createEmptyRelationshipMemory } from '../../src/shared/relationshipMemory'
 import type { CharacterId } from '../../src/shared/characterProfiles'
 import type { AppConfig, ChatMessage } from '../../src/shared/chat'
 import type { VoiceId } from '../../src/shared/voice'
@@ -49,6 +51,13 @@ function immediateProvider(text: string): LLMProvider {
       yield text
     }
   }
+}
+
+function expectedSystemPrompt(characterId: CharacterId): string {
+  return buildCharacterSystemPrompt(
+    profileForCharacter(characterId),
+    createEmptyRelationshipMemory()
+  )
 }
 
 function createController(
@@ -275,7 +284,7 @@ describe('ChatSessionController', () => {
     await controller.send('req-next', 'next')
 
     expect(payloads[0]).toEqual([
-      { role: 'system', content: profileForCharacter('mutsumi').systemPrompt },
+      { role: 'system', content: expectedSystemPrompt('mutsumi') },
       { role: 'user', content: 'remembered' },
       { role: 'assistant', content: 'reply' },
       { role: 'user', content: 'next' }
@@ -347,7 +356,7 @@ describe('ChatSessionController', () => {
     await controller.send('req-2', 'second')
 
     expect(payloads[1]).toEqual([
-      { role: 'system', content: profileForCharacter('mutsumi').systemPrompt },
+      { role: 'system', content: expectedSystemPrompt('mutsumi') },
       { role: 'user', content: 'second' }
     ])
     expect(clearMemoryCalls).toBe(1)
