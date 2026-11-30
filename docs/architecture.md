@@ -29,7 +29,8 @@ Electron 主进程
 ├── 窗口、快捷键、鼠标穿透、权限和导航安全
 ├── ConfigService + safeStorage
 ├── ChatSessionController / ChatManager / ConversationManager
-├── JSONMemoryStore + SerialTaskQueue + 原子 JSON 写入
+├── JSONMemoryStore + RelationshipMemoryStore + SerialTaskQueue + 原子 JSON 写入
+├── RelationshipTurnTracker
 ├── TTSManager / GPTSoVITSProvider / AudioPlayer
 ├── STTManager / FasterWhisperProvider
 └── GPT-SoVITS / Faster Whisper 子进程
@@ -49,7 +50,14 @@ Electron 主进程
 | `src/main/rendererRecovery.ts` | renderer 非正常退出后的有限退避恢复 |
 | `src/main/storage/serialJsonFile.ts` | 串行任务队列和临时文件 + rename 原子写入 |
 | `src/main/memory/memoryStore.ts` | `memory.json` 读取、追加、清空和损坏文件备份恢复 |
-| `src/main/chat/` | LLM 请求、会话、角色切换、请求隔离和模型上报路由 |
+| `src/main/chat/` | LLM 请求、会话、深度人格提示词、关系记忆、角色切换、请求隔离和模型上报路由 |
+| `src/shared/characterTypes.ts` | `CharacterId`、`RelationshipStage` 和结构化 `CharacterProfile` 类型 |
+| `src/shared/characterPersonas.ts` | 五个角色的深度背景、性格、语言、情绪、互动、偏好、行为边界和关系阶段风格 |
+| `src/shared/characterPrompt.ts` | 由当前角色 profile 和关系快照组装 System Prompt |
+| `src/shared/relationshipMemory.ts` | 关系记忆类型、空数据、阶段阈值和根文件类型 |
+| `src/main/chat/relationshipMemoryStore.ts` | `relationships.json` 加载、根损坏备份、记录净化、串行提交和原子保存 |
+| `src/main/chat/relationshipTurnTracker.ts` | 等待历史关系写入完成、隔离过期 generation、追踪成功回复并串行提交 |
+| `src/main/chat/relationshipExtraction.ts` | 从用户消息提取称呼、喜欢、不喜欢和明确备注，过滤敏感/超长值并合并限制 |
 | `src/main/voice/` | TTS/STT 管理器、Provider、音频队列和 Python 子进程启动器 |
 | `src/main/security/trustedRenderer.ts` | 仅允许精确 renderer URL 的导航/权限判断 |
 | `src/main/windowInteraction.ts` | 根据模型、面板和拖拽状态决定是否拦截鼠标 |
@@ -72,17 +80,21 @@ Electron 主进程
 2. `ConfigService` 读取 `app.getPath('userData')/config.json`。
 3. 配置损坏时备份为 `config.json.corrupt-<timestamp>` 并返回默认配置。
 4. 校验并迁移旧配置；必要时原子写回规范化配置。
-5. 创建 TTS、STT、内存存储和 `ChatSessionController`。
+5. 创建 TTS、STT 和内存存储。
 6. 从 `memory.json` 读取最近历史并恢复到当前会话。
-7. `registerIpcHandlers()` 注册 renderer IPC，并通过 getter/回调取得当前服务。
-8. `outputWindow.ts` 创建透明输出窗口和 preload，并由 wiring 安装导航和恢复
+7. 加载 `relationships.json`；若 JSON 根结构损坏，备份为
+   `relationships.json.corrupt-<timestamp>` 后恢复空记录。
+8. 创建 `RelationshipTurnTracker` 和 `ChatSessionController`，把关系存储注入
+   控制器，但不注册任何关系记忆 renderer IPC。
+9. `registerIpcHandlers()` 注册 renderer IPC，并通过 getter/回调取得当前服务。
+10. `outputWindow.ts` 创建透明输出窗口和 preload，并由 wiring 安装导航和恢复
    监听。
-9. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
-10. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
-11. 主进程投递启动期间排队的配置/历史恢复状态，再继续后续运行状态。
-12. renderer 首次上报模型；主进程只更新语音模型追踪，不把首次模型上报当作
+11. renderer 加载 `models/manifest.json`，选择上次保存的模型或默认 `casual`。
+12. renderer 完成首次模型和角色面板状态后发送 `renderer:ready`。
+13. 主进程投递启动期间排队的配置/历史/关系恢复状态，再继续后续运行状态。
+14. renderer 首次上报模型；主进程只更新语音模型追踪，不把首次模型上报当作
     用户角色切换。
-13. 注册 F1-F4 全局快捷键和鼠标穿透轮询。
+15. 注册 F1-F4 全局快捷键和鼠标穿透轮询。
 
 ## 聊天数据流
 
@@ -93,6 +105,7 @@ ChatPanel
   -> ChatSessionController.send()
   -> ChatManager
   -> ConversationManager 追加用户消息
+  -> payload() 调用 buildCharacterSystemPrompt(current profile, current relationship snapshot)
   -> OpenAICompatibleProvider POST <baseUrl>/chat/completions
   -> chat:start
   -> chat:delta (可多次)
@@ -111,6 +124,30 @@ ChatPanel
 - SSE 尾部无换行和跨 UTF-8 chunk 均有专门处理。
 - 请求使用外部 `AbortSignal` 和超时 `AbortController`；主动取消不产生错误事件。
 
+提示词 getter 每次组装 payload 时执行。`ConversationManager.payload()` 把
+当前角色的深度 persona 和 `relationshipStore.snapshot(currentCharacter)`
+合成为 system prompt，因此新 payload 使用提交完成后的最新关系快照。阶段规则：
+
+```text
+initial: 0-2 个成功回复
+familiar: 3-11 个成功回复
+close: 12 个及以上成功回复
+```
+
+关系记忆提交顺序：
+
+1. 发送前等待既有关系写入队列空闲。
+2. `RelationshipTurnTracker.begin()` 记录当前 `characterId`、generation、
+   requestId，并提取有限的用户事实。
+3. 只有当前 generation、当前角色的成功非空 `complete` 事件会进入提交队列。
+4. 提交前再次检查当前状态；重复 `requestId` 直接丢弃。
+5. `RelationshipMemoryStore.commit()` 在串行队列中合并记录并原子写入。
+6. 关系写入失败只写错误日志并投递状态提示，不把聊天 complete、历史写入或
+   TTS 变成错误事件。
+
+错误、空回复、主动取消、过期 generation、无效候选和重复 requestId 不计入
+`completedTurns`，也不更新用户事实。
+
 `memory.json` 中只有：
 
 ```ts
@@ -122,6 +159,8 @@ ChatPanel
 ```
 
 它没有按角色分目录。角色切换时会清空记忆，因此当前角色与历史保持一致。
+轻量关系记忆是另一份主进程文件，按角色独立保存，清聊天历史或切换角色不清除
+它。
 
 ## 角色、音色和模型
 
@@ -150,6 +189,47 @@ ChatPanel
 
 当前业务规则：切换角色会清空聊天历史。不要把它误认为缺陷，除非用户明确要求
 改变产品规则。
+
+五个角色均有结构化深度 persona。系统提示词包含角色背景、性格、语言、情绪、
+互动、偏好、行为边界、当前关系阶段风格和该角色当前用户事实；人格和用户事实
+都只在 main/shared 代码中组装，不发送完整提示词给 renderer。
+
+## 关系记忆文件
+
+文件路径：
+
+```text
+<Electron userData>/relationships.json
+```
+
+结构：
+
+```ts
+interface RelationshipMemoryFile {
+  version: 1
+  characters: Partial<Record<CharacterId, {
+    completedTurns: number
+    lastCompletedRequestId?: string
+    preferredName?: string
+    likes: string[]   // 最多 12 项
+    dislikes: string[] // 最多 12 项
+    notes: string[] // 最多 6 项
+    updatedAt: number
+  }>>
+}
+```
+
+读写规则：
+
+- 只由 `RelationshipMemoryStore` 在主进程读写。
+- 通过 `SerialTaskQueue` 串行处理提交，并用临时文件 + rename 原子保存。
+- `lastCompletedRequestId` 用于去重，重复回复不会重复计数。
+- 用户事实经过非空、长度上限和敏感词过滤；无效单条记录加载时重置为空，其他
+  角色记录保留。
+- JSON 根结构损坏时备份原文件并恢复空记录；备份成功后通过 renderer-ready 状态
+  队列提示。
+- `chat:clear` 和角色切换只清空聊天历史，不清空关系记忆。
+- renderer/IPC 不读取、不枚举、不保存关系记忆。
 
 模型切换采用“最新请求获胜”：
 

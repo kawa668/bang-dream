@@ -274,7 +274,7 @@ JSON 语法损坏时：
 - MediaPipe 摄像头面部/身体/手部动捕；当前代码没有实现。
 - 摄像头视频合成、虚拟摄像头实现。
 - 完整 MediaPipe 参数映射和自动性能降级；当前代码没有实现。
-- RAG、长期人格记忆、自动摘要。
+- RAG、完整按角色聊天历史、自动 LLM 摘要。
 - 多角色同时聊天。
 - 语音打断、Wake Word、唇形同步。
 - 把整个 `main/index.ts` 拆成多个服务的大规模重构。
@@ -380,3 +380,49 @@ JSON 语法损坏时：
 
 本轮是保持行为不变的边界拆分。没有增加新的 IPC，也没有改变 sender 权限
 语义；安全加固必须另立任务并补充对应行为测试。
+
+## 23. 深度五人格和轻量按角色关系记忆
+
+**状态：已采用**
+
+五个固定角色使用结构化深度 persona，并各自保存一份轻量关系记忆：
+
+- 人格包含背景、性格、语言、情绪、互动、偏好、行为边界和三个关系阶段风格。
+- 关系阶段按成功回复数划分：`initial` 0-2、`familiar` 3-11、`close` 12+。
+- 关系记忆只保存有限用户事实：称呼、喜欢、不喜欢和明确要求记住的备注。
+- `relationships.json` 存放在 Electron `userData`，按角色独立保存。
+- 清空聊天历史或切换角色不清空关系记忆；聊天历史仍遵守切换角色清空的既有
+  产品规则。
+- 只有当前 generation 的成功非空回复提交；错误、空回复、取消、过期和重复
+  requestId 不提交。
+- 关系记忆只在主进程读写，不通过 preload/IPC 暴露给 renderer。
+- 每次组装 LLM payload 时用当前角色 persona 和当前关系快照生成 system prompt。
+
+原因：
+
+- 深度 persona 避免五个名字背后只共用一种通用语气。
+- 按角色关系记忆让角色在清空聊天历史后仍保留用户明确提供的有限事实。
+- 成功-only 和 generation/requestId 隔离避免失败或迟到请求污染关系档案。
+- 只保留少量显式事实，避免把全部聊天历史、隐式推断或敏感信息写成长期记忆。
+- 不新增 renderer IPC，保持 API Key、提示词和持久化能力在主进程边界内。
+
+实现位置：
+
+- `src/shared/characterTypes.ts`
+- `src/shared/characterPersonas.ts`
+- `src/shared/characterPrompt.ts`
+- `src/shared/relationshipMemory.ts`
+- `src/main/chat/relationshipExtraction.ts`
+- `src/main/chat/relationshipMemoryStore.ts`
+- `src/main/chat/relationshipTurnTracker.ts`
+- `src/main/chat/chatSessionController.ts`
+- `src/main/index.ts`
+
+验证边界：
+
+- 自动化覆盖 persona、提示词、阶段阈值、事实过滤、串行原子保存、根损坏备份、
+  成功-only、取消/失败/过期/重复隔离和写入失败不改变聊天事件。
+- 无 API Key 公开端点的 15 个单轮样本（每个角色各覆盖初识/熟悉/亲近一次）
+  均盲评归属正确；这是条件性质量证据，低情绪、技术问题和多轮连续性仍未验证。
+- 本执行环境未完成生产 GUI 验收，不能宣称当前生产窗口持久化或五角色实机切换
+  通过。
