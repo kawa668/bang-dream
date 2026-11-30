@@ -506,6 +506,14 @@ npm run check
 - 构建保留既有 `vendor/live2d.min.js` classic-script warning；本次没有新增生产 GUI
   验收或远程 CI 结论。
 
+后续残余修复提交：`2a1c236`。
+
+- 增加中文提示词外泄命令拒绝：直接要求泄露、输出、展示、打印、复述、告诉、
+  说出或公开系统提示词/隐藏指令的备注不会进入关系记忆。
+- 红测先复现旧规则保留 `泄露系统提示词` 并失败 1/7；恢复规则后聚焦测试 7/7
+  通过，完整 `npm run check` 再次通过 TypeScript、44 个测试文件 243/243 项测试
+  和 Electron 生产构建。
+
 ### 真实 LLM 单轮盲评
 
 - Endpoint：`https://text.pollinations.ai/openai`。

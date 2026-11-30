@@ -6,10 +6,10 @@
 当前稳定基线：`6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`
 标签：`v0.1.0-review-hardening`
 人格深化实现基线：`e22bbcd9aca2c2b4569c5c908c6d4f9d292571d5`
-当前实现 HEAD：`e400e23`
+当前实现 HEAD：`2a1c236`
 
 当前 detached worktree 从 `e22bbcd` 出发，已完成深度人格和关系记忆实现；
-`e400e23` 尚未 push，也未获得远程 CI 结论。不要把该 worktree 状态混同于
+`2a1c236` 尚未 push，也未获得远程 CI 结论。不要把该 worktree 状态混同于
 已更新的远程 `main`。
 
 当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、WAV
@@ -42,7 +42,7 @@ Actions 检查工作流，并继续拆出主进程 IPC 注册。远程 Windows C
 人格深化提交范围：
 
 ```text
-e22bbcd..cea4193
+e22bbcd..2a1c236
 ```
 
 ```text
@@ -55,6 +55,9 @@ afdd891 fix: validate relationship merge candidates
 6e1c74e feat: isolate relationship turn commits
 6066b3e fix: wait for newly chained relationship commits
 cea4193 feat: integrate persistent character relationships
+e400e23 fix: harden relationship memory retention
+8a30152 docs: update relationship memory verification
+2a1c236 fix: reject prompt exfiltration memory notes
 ```
 
 已落地能力：
@@ -72,6 +75,7 @@ cea4193 feat: integrate persistent character relationships
   错误。
 - 关系备注只提取至单个标点边界；凭据、健康/医疗事实和明显提示词注入或角色
   冒充内容不会被保留。
+- 中文直接要求泄露、输出、展示或复述系统提示词/隐藏指令的备注会被拒绝。
 - 存储错误 reporter 自身抛错会被隔离，关系提交 tail 保持 fulfilled，后续提交
   仍可运行。
 - 关系记忆不通过 preload/IPC 暴露给 renderer。
@@ -206,7 +210,7 @@ renderer 崩溃恢复：
 ### 当前人格深化分支自动门禁
 
 时间：2026-11-30
-HEAD：`e400e23`
+HEAD：`2a1c236`
 命令：
 
 ```powershell
@@ -221,8 +225,8 @@ npm run check
 - 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包。
 - 沙箱内初次 build 因 worktree/config 访问受限失败；受控环境重跑完整
   `npm run check` 通过。
-- 本轮为关系事实截断、敏感信息拒绝和 reporter 异常隔离补充了 TDD 回归测试；
-  未新增生产 GUI 或远程 CI 验收结论。
+- 本轮为关系事实截断、敏感信息拒绝、中文提示词外泄拒绝和 reporter 异常隔离
+  补充了 TDD 回归测试；未新增生产 GUI 或远程 CI 验收结论。
 
 ### 真实 LLM 单轮盲评
 
@@ -244,7 +248,7 @@ npm run check
 - 已终止进程，并确认 `9223`、`9880`、`9881` 和临时端点 `18080` 无监听。
 - 隔离用户目录和临时工具已清理。
 
-因此不要宣称当前 `e400e23` 的生产 GUI 持久化、五角色实机切换、生产 IPC、
+因此不要宣称当前 `2a1c236` 的生产 GUI 持久化、五角色实机切换、生产 IPC、
 配置/语音/模型链路或 OBS 捕获通过。
 
 ### 真实环境验收
@@ -276,11 +280,11 @@ npm run check
 3. 26 套模型没有逐套真实加载、动作和贴图验收。
 4. Windows 安装器、干净机器安装、升级和签名未验证。
 5. 长时间运行的性能、内存和 GPU 稳定性未验证。
-6. 当前 `e400e23` 的生产 GUI 在本执行环境被 GPU 退出阻断，实机关系记忆
+6. 当前 `2a1c236` 的生产 GUI 在本执行环境被 GPU 退出阻断，实机关系记忆
    持久化、五角色切换、生产 IPC 和渲染链路未复验。
 7. 真实 LLM 质量证据只有 15 个单轮样本；低情绪、技术问答和多轮连续性
    未验证。
-8. `e400e23` 尚未 push，远程 Windows CI 未运行。
+8. `2a1c236` 尚未 push，远程 Windows CI 未运行。
 
 ## 六、当前已知问题与风险
 
@@ -336,9 +340,9 @@ npm run check
 
 ### 优先级 1：补完真实环境验收缺口
 
-状态：当前 `e400e23` 的自动门禁和 15 个单轮盲评已完成，但本执行环境的
+状态：当前 `2a1c236` 的自动门禁和 15 个单轮盲评已完成，但本执行环境的
 生产 Electron GUI 被 GPU 退出阻断。下一步应先在可运行 GUI 的主机上审查/合并，
-再复验生产持久化和多轮质量；`e400e23` 未 push，远程 CI 仍待验证。
+再复验生产持久化和多轮质量；`2a1c236` 未 push，远程 CI 仍待验证。
 
 具体任务：
 
@@ -368,7 +372,7 @@ npm run check
 5. 补充多轮真实 LLM 质量检查，至少覆盖低情绪、技术问题和连续对话中的关系
    记忆/阶段表现；继续不把 API Key 写入文档或日志。
 
-6. 审查通过后推送 `e400e23` 及后续文档提交，并等待远程 Windows `Check`
+6. 审查通过后推送 `2a1c236` 及后续文档提交，并等待远程 Windows `Check`
    工作流完成。
 
 完成标准：上述结果有明确命令、日志或截图/录制记录；生产 GUI 验收与
@@ -387,7 +391,7 @@ npm run build
 
 当前已在 `.github/workflows/check.yml` 配置 Windows runner、npm 缓存、
 类型检查、测试和构建。历史远程运行 `46358413513` 曾通过，但它不代表当前
-`e400e23` 的结论；推送后必须等待新的 Windows runner 结果。
+`2a1c236` 的结论；推送后必须等待新的 Windows runner 结果。
 
 ### 优先级 3：发布工程
 

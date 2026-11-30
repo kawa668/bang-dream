@@ -98,7 +98,7 @@ npm run build
 - 语音 Provider、TTS/STT 生命周期、音频队列和进程退出。
 - 可信 renderer URL、媒体权限边界和鼠标穿透。
 
-最近一次有效结果（2026-11-30，`e400e23`）：
+最近一次有效结果（2026-11-30，`2a1c236`）：
 
 ```text
 TypeScript: pass
