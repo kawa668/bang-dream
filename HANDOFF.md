@@ -2,9 +2,15 @@
 
 更新时间：2026-11-30
 仓库：`https://github.com/kawa668/bang-dream.git`
-分支：`main`
+当前执行 worktree：detached HEAD
 当前稳定基线：`6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`
 标签：`v0.1.0-review-hardening`
+人格深化实现基线：`e22bbcd9aca2c2b4569c5c908c6d4f9d292571d5`
+当前实现 HEAD：`2a1c236`
+
+当前 detached worktree 从 `e22bbcd` 出发，已完成深度人格和关系记忆实现；
+`2a1c236` 尚未 push，也未获得远程 CI 结论。不要把该 worktree 状态混同于
+已更新的远程 `main`。
 
 当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、WAV
 播放超时修复、renderer 有限自动恢复、输出窗口边界拆分、交接文档和 GitHub
@@ -27,10 +33,52 @@ Actions 检查工作流，并继续拆出主进程 IPC 注册。远程 Windows C
 当前不是“从零开发”阶段，也不是继续做大规模重构的阶段。项目已完成一轮
 正确性、稳定性、安全性和工程性优化，并建立了 review-hardening 基线。
 
-本轮增加了 renderer-ready 状态交付时序修复、交接文档和 Windows CI 检查
-工作流。没有修改产品功能范围、配置结构、模型资源或运行环境。
+在 review-hardening 后的 detached worktree 中，本轮已加入五个深度 persona、
+按角色轻量关系记忆、动态关系阶段提示词和成功-only 提交隔离。角色切换仍清空
+聊天历史；关系记忆按角色独立保留。
 
 ## 三、最近已完成工作
+
+人格深化提交范围：
+
+```text
+e22bbcd..2a1c236
+```
+
+```text
+4ecfdf6 feat: define complete character personas
+3f0b22e fix: restore character prompt guardrails
+e03b0c1 feat: assemble dynamic character prompts
+7068c42 feat: extract bounded relationship facts
+afdd891 fix: validate relationship merge candidates
+7016adf feat: persist per-character relationship memory
+6e1c74e feat: isolate relationship turn commits
+6066b3e fix: wait for newly chained relationship commits
+cea4193 feat: integrate persistent character relationships
+e400e23 fix: harden relationship memory retention
+8a30152 docs: update relationship memory verification
+2a1c236 fix: reject prompt exfiltration memory notes
+```
+
+已落地能力：
+
+- 五个角色各有结构化深度 persona；完整 System Prompt 只在 shared/main 路径
+  组装，不暴露给 renderer。
+- 每次 LLM payload 使用当前角色 persona 和当前角色关系快照。
+- 关系阶段：`initial` 0-2 次成功回复，`familiar` 3-11 次，`close` 12 次以上。
+- `relationships.json` 位于 Electron `userData`，按角色独立保存，使用串行队列和
+  原子写入；JSON root 损坏会备份并恢复空记录，该行为有自动化测试。
+- 清空聊天历史或切换角色不清空关系记忆。
+- 只有当前 generation 的成功非空 completion 提交关系计数；错误、空回复、取消、
+  过期和重复 requestId 不提交。
+- 关系记忆写入失败只记录日志并提示状态，不把聊天 complete、历史或 TTS 变成
+  错误。
+- 关系备注只提取至单个标点边界；凭据、健康/医疗事实和明显提示词注入或角色
+  冒充内容不会被保留。
+- 中文直接要求泄露、输出、展示或复述系统提示词/隐藏指令的备注会被拒绝。
+- 存储错误 reporter 自身抛错会被隔离，关系提交 tail 保持 fulfilled，后续提交
+  仍可运行。
+- 关系记忆不通过 preload/IPC 暴露给 renderer。
 
 优化提交范围：
 
@@ -159,26 +207,49 @@ renderer 崩溃恢复：
 
 ## 四、最近验证结果
 
-### 最后一次代码检查
+### 当前人格深化分支自动门禁
 
 时间：2026-11-30
+HEAD：`2a1c236`
 命令：
 
 ```powershell
-& 'C:\Program Files\nodejs\npm.cmd' run typecheck
-& 'C:\Program Files\nodejs\npm.cmd' run test
-& 'C:\Program Files\nodejs\npm.cmd' run build
+npm run check
 ```
 
 结果：
 
-- TypeScript：通过
-- Vitest：39 个测试文件，195/195 项通过
-- Electron 生产构建在受控沙箱外通过；沙箱内仍复现既有
-  `out/renderer/assets` 清理 `EPERM`
-- 隔离生产环境：状态 IPC 回环、模型切换到 `event`、AI 配置读取通过；
-  canvas 保持 `2562x1530`
-- 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包
+- TypeScript：通过。
+- Vitest：44 个测试文件，243/243 项通过。
+- Electron 生产构建：通过。
+- 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包。
+- 沙箱内初次 build 因 worktree/config 访问受限失败；受控环境重跑完整
+  `npm run check` 通过。
+- 本轮为关系事实截断、敏感信息拒绝、中文提示词外泄拒绝和 reporter 异常隔离
+  补充了 TDD 回归测试；未新增生产 GUI 或远程 CI 验收结论。
+
+### 真实 LLM 单轮盲评
+
+- 端点：公开无 API Key OpenAI 兼容服务 `https://text.pollinations.ai/openai`。
+- 模型：`openai`；生成参数 `temperature 0.7`、`max_tokens 320`。
+- 可用样本：15 个，覆盖五个角色在 `initial`、`familiar`、`close` 各一次。
+- 盲评归属：15/15 正确。
+- 白祥/黑祥区分明显；墨提斯区分明显。
+- 未观察到机械 catchphrase、背景倾倒或 persona 泄漏。
+- 这是条件性质量证据：低情绪、技术问答和多轮连续性未验证。
+
+### 当前生产 GUI 验收
+
+本执行环境未完成：
+
+- Electron 在进入 renderer 前退出，GPU process exit code 为
+  `-1073741515`。
+- 软件渲染 fallback 也未能启动。
+- 已终止进程，并确认 `9223`、`9880`、`9881` 和临时端点 `18080` 无监听。
+- 隔离用户目录和临时工具已清理。
+
+因此不要宣称当前 `2a1c236` 的生产 GUI 持久化、五角色实机切换、生产 IPC、
+配置/语音/模型链路或 OBS 捕获通过。
 
 ### 真实环境验收
 
@@ -209,6 +280,11 @@ renderer 崩溃恢复：
 3. 26 套模型没有逐套真实加载、动作和贴图验收。
 4. Windows 安装器、干净机器安装、升级和签名未验证。
 5. 长时间运行的性能、内存和 GPU 稳定性未验证。
+6. 当前 `2a1c236` 的生产 GUI 在本执行环境被 GPU 退出阻断，实机关系记忆
+   持久化、五角色切换、生产 IPC 和渲染链路未复验。
+7. 真实 LLM 质量证据只有 15 个单轮样本；低情绪、技术问答和多轮连续性
+   未验证。
+8. `2a1c236` 尚未 push，远程 Windows CI 未运行。
 
 ## 六、当前已知问题与风险
 
@@ -246,8 +322,12 @@ renderer 崩溃恢复：
 - 面板位置不持久化，打开时按模型位置重新放置。
 - 面板不跟随模型。
 - 五个固定角色和固定默认音色映射。
+- 五个深度 persona 和按角色轻量关系记忆。
+- 关系记忆只在主进程持久化，不暴露给 renderer/IPC。
+- 只有当前 generation 的成功非空回复更新关系记忆。
 - LLM 配置全局，不按角色保存覆盖。
 - 切换角色清空聊天历史。
+- 清空聊天历史或切换角色不清空关系记忆。
 - 主进程掌握 API Key、文件、HTTP、子进程和安全权限。
 - JSON 写入串行原子化。
 - requestId + generation 隔离聊天事件。
@@ -260,44 +340,43 @@ renderer 崩溃恢复：
 
 ### 优先级 1：补完真实环境验收缺口
 
-状态：核心真实环境验收已完成。公开外部端点、OpenCode Go 鉴权、本地和外部
-LLM 语音闭环均通过。剩余工作主要是提交当前改动并在远程运行 CI。
+状态：当前 `2a1c236` 的自动门禁和 15 个单轮盲评已完成，但本执行环境的
+生产 Electron GUI 被 GPU 退出阻断。下一步应先在可运行 GUI 的主机上审查/合并，
+再复验生产持久化和多轮质量；`2a1c236` 未 push，远程 CI 仍待验证。
 
 具体任务：
 
-1. 使用隔离用户目录启动：
+1. 在可启动 Electron GUI 的主机上使用隔离用户目录启动生产构建：
 
 ```powershell
 .\node_modules\.bin\electron.cmd . `
-  --user-data-dir="D:\AGENT\live\.manual-userdata"
+  --user-data-dir="<绝对测试目录>"
 ```
 
-实际操作前确认 `.manual-userdata` 是测试目录，不能指向真实
+实际操作前确认目录为空且明确属于测试，不能指向真实
 `%APPDATA%\live2d-mutsumi-streaming`。
 
-2. F1-F4 和输入框数字键保护已完成补充验收，记录见
-   `docs/acceptance/2026-11-29-real-environment.md`。
+2. 复验五个角色实机切换和每个角色 payload 的 persona/关系快照隔离。
 
-3. 损坏配置恢复提示已完成修复和验证：
-   - 在隔离目录创建损坏 `config.json`。
-   - 启动后观察全局状态文本。
-   - 检查 `src/main/index.ts` 的 `queueOutputStatus` /
-     `sendToOutput('app:status')` 和 `src/renderer/src/main.ts` 的启动状态上报。
-   - 当前通过 renderer-ready 握手和 `RendererStatusQueue` 按序投递。
-   - 验证记录见 `docs/acceptance/2026-11-29-real-environment.md`。
+3. 复验关系持久化：
+   - 成功回复后 `relationships.json` 对应角色计数更新。
+   - 3 次进入 `familiar`，12 次进入 `close`。
+   - `以后叫我小羽` 等显式用户事实在成功后写入并跨重启保留。
+   - 切换角色再切回时 `memory.json` 清空而关系记录保留。
+   - 失败、取消、迟到 generation 和重复 requestId 不改变计数。
+   - 仅损坏隔离 `relationships.json` 时生成备份并显示恢复状态。
 
-4. 使用带 API Key 的真实第三方/外部 OpenAI 兼容服务发送一条流式消息：
-   - 确认 start/delta/complete。
-   - 确认 `memory.json` 中 user/assistant 顺序正确。
-   - 不要把 API Key 写入文档或日志。
-   - 已使用 OpenCode Go 完成鉴权、流式回复和 memory 顺序验证。
+4. 复验生产 IPC、语音状态、STT、播放回执、模型切换和 OBS 捕获，确认新增关系
+   记忆没有破坏既有链路。
 
-5. 验证语音闭环：
-   - 使用本地 OpenAI 兼容端点的真实麦克风 STT -> LLM -> TTS 已完成。
-   - 使用带鉴权的 OpenCode Go LLM 重跑同一闭环已完成。
+5. 补充多轮真实 LLM 质量检查，至少覆盖低情绪、技术问题和连续对话中的关系
+   记忆/阶段表现；继续不把 API Key 写入文档或日志。
 
-完成标准：上述结果有明确命令、日志或截图/录制记录，并与“未验证”清单逐项
-对应。
+6. 审查通过后推送 `2a1c236` 及后续文档提交，并等待远程 Windows `Check`
+   工作流完成。
+
+完成标准：上述结果有明确命令、日志或截图/录制记录；生产 GUI 验收与
+“未验证”清单逐项对应；远程 CI 有最终结论后才能更新为远程已验证。
 
 ### 优先级 2：增加 CI
 
@@ -311,8 +390,8 @@ npm run build
 ```
 
 当前已在 `.github/workflows/check.yml` 配置 Windows runner、npm 缓存、
-类型检查、测试和构建。远程运行 `46358413513` 已首次通过；后续维护重点是
-随依赖升级持续观察 Windows runner 的结果。
+类型检查、测试和构建。历史远程运行 `46358413513` 曾通过，但它不代表当前
+`2a1c236` 的结论；推送后必须等待新的 Windows runner 结果。
 
 ### 优先级 3：发布工程
 
@@ -362,6 +441,10 @@ npm run build
 - 不要把早期 MediaPipe 设计当成当前功能。
 - 不要把旧文档的“待实施”当成当前状态。
 - 不要在未得到确认时修改“角色切换清空历史”规则。
+- 不要把“角色切换清空聊天历史”误改成清空关系记忆；两者是不同持久化边界。
+- 不要把 `relationships.json`、隔离用户数据或真实关系记忆提交到 Git。
+- 本执行环境的 Electron GPU 退出不代表实现回归；复验必须在可运行 GUI 的主机上
+  完成。
 - 不要为了清理构建 warning 破坏 Live2D classic runtime。
 - 不要提交 API Key、权重、训练音频、临时用户数据或验收缓存。
 - 任何代码修改都要先确认当前 Git 状态并保留已有用户修改。

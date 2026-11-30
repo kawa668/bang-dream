@@ -40,6 +40,12 @@
 - `src/preload/`：通过 `contextBridge` 暴露最小化的 `window.api`。
 - `src/renderer/`：渲染进程，包含 Live2D 画布和模型右键控制面板。
 - `src/shared/`：角色、音色、模型、聊天、情绪和请求 ID 等共享类型/逻辑。
+- `src/shared/characterPersonas.ts`：五个深度人格的结构化事实和关系阶段
+  互动方式；完整 System Prompt 不暴露给 renderer。
+- `src/main/chat/relationshipMemoryStore.ts`：按角色保存轻量关系记忆，
+  负责串行原子写入、重复请求去重和损坏根文件备份。
+- `src/main/chat/relationshipExtraction.ts`：只提取有界关系事实，拒绝凭据、
+  健康/医疗事实和明显指令或角色冒充内容。
 - `src/model/`：将 Live2D 原始资源整理为 Cubism 2 `model.json`。
 - `scripts/`：模型准备脚本和 Faster Whisper ASGI 服务。
 - `tests/`：Vitest 测试，按 chat、voice、renderer、main、shared 分层。
@@ -55,10 +61,12 @@
 3. LLM、TTS、STT 和文件持久化默认由主进程负责；renderer 通过 preload/IPC
    访问。
 4. 角色、音色、系统提示词和聊天历史采用当前确定的一一绑定规则。切换角色会
-   清空聊天历史，这是已经确认的业务规则，不要擅自改变。
+   清空聊天历史，这是已经确认的业务规则，不要擅自改变；轻量关系记忆按角色
+   独立保存，清空聊天历史或切换角色不得清除它。
 5. 聊天事件必须使用 `requestId` 和会话 generation 隔离；旧请求的迟到事件不能
    进入新角色或新会话。
-6. JSON 配置和记忆必须经过串行队列与原子写入，不得直接覆盖唯一有效文件。
+6. JSON 配置、聊天历史和关系记忆必须经过串行队列与原子写入，不得直接覆盖
+   唯一有效文件。
 7. 修改异步取消、超时、语音队列或子进程退出逻辑时，必须同时验证正常完成、
    主动取消和失败路径。
 8. 手动启动应用进行数据验收时，必须使用 Electron
@@ -69,6 +77,10 @@
    私密运行资源。
 10. 不要为了消除构建警告而随意改变 Live2D classic script 或模型资源加载方式；
     相关改动必须做生产启动和 OBS 回归。
+11. 关系记忆只在主进程读写，不通过 preload/IPC 暴露给 renderer。只有当前
+    generation 的成功非空回复可以提交计数；错误、空回复、取消、过期和重复
+    requestId 都不得提交。关系事实限制在单个标点边界内，并拒绝凭据、健康/
+    医疗事实和明显的提示词注入；错误 reporter 抛异常不得破坏后续提交队列。
 
 ## 已确认的交互约束
 
@@ -90,12 +102,16 @@ npm run check
 Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码失败。遇到该
 错误时，应在受控的沙箱外重跑完整检查，并记录证据。
 
-最近一次有效完整验证（2026-11-30）：
+最近一次有效完整验证（2026-11-30，`2a1c236`）：
 
 - TypeScript 类型检查通过。
-- 39 个测试文件，195/195 项测试通过。
+- 44 个测试文件，243/243 项测试通过。
 - Electron 生产构建通过。
-- 隔离生产环境验证 renderer 状态、模型切换和 AI 配置读取 IPC 通过。
+- 关系记忆抽取、中文提示词外泄拒绝和 reporter 异常隔离有新增回归测试。
+- 本执行环境未完成生产 GUI 验收：Electron 在 renderer 前因 GPU 进程
+  `-1073741515` 退出，软件回退也失败。
+- 无 API Key 公开端点的 15 个单轮盲评样本均正确归属；低情绪、技术问题和
+  多轮连续性仍未验证。
 - 仍存在 `vendor/live2d.min.js` classic script 打包警告。
 
 ## 文档索引

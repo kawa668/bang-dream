@@ -72,4 +72,14 @@ describe('ConversationManager', () => {
       { role: 'user', content: 'hello' }
     ])
   })
+
+  it('refreshes the system prompt for each payload', () => {
+    let prompt = 'initial'
+    const manager = new ConversationManager(10, () => prompt)
+
+    expect(manager.payload()[0].content).toBe('initial')
+
+    prompt = 'familiar'
+    expect(manager.payload()[0].content).toBe('familiar')
+  })
 })

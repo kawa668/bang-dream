@@ -5,6 +5,9 @@ import {
   profileForCharacter
 } from '../../shared/characterProfiles'
 import type { CharacterId, CharacterProfile } from '../../shared/characterProfiles'
+import { buildCharacterSystemPrompt } from '../../shared/characterPrompt'
+import type { RelationshipMemoryStorage } from './relationshipMemoryStore'
+import { RelationshipTurnTracker } from './relationshipTurnTracker'
 import type { VoiceId } from '../../shared/voice'
 import { ChatManager } from './chatManager'
 import type { ChatEvent } from './chatManager'
@@ -28,6 +31,8 @@ export interface ChatSessionControllerOptions {
   onClear: (requestId: string) => void
   onCharacterChanged: (character: CharacterProfile) => void
   onError: (requestId: string, message: string) => void
+  relationshipStore: RelationshipMemoryStorage
+  onRelationshipError: (error: unknown) => void
 }
 
 export interface VoiceSettingsChanges {
@@ -53,9 +58,18 @@ export class ChatSessionController {
   private generation = 0
   private disposed = false
   private readonly mutationQueue = new SerialTaskQueue()
+  private readonly relationshipTurns: RelationshipTurnTracker
 
   constructor(private readonly options: ChatSessionControllerOptions) {
     this.config = options.config
+    this.relationshipTurns = new RelationshipTurnTracker(options.relationshipStore, {
+      isCurrent: (characterId, generation) => (
+        !this.disposed
+        && this.config.currentCharacter === characterId
+        && this.generation === generation
+      ),
+      onError: options.onRelationshipError
+    })
     this.session = this.createSession(this.config, this.generation)
   }
 
@@ -105,6 +119,7 @@ export class ChatSessionController {
 
       if (this.disposed) return false
 
+      this.relationshipTurns.invalidate()
       this.session.chat.cancel()
       this.options.cancelVoice()
       this.generation = nextGeneration
@@ -161,6 +176,7 @@ export class ChatSessionController {
 
       if (this.disposed) return
 
+      this.relationshipTurns.invalidate()
       this.session.chat.cancel()
       this.options.cancelVoice()
       this.generation = nextGeneration
@@ -175,8 +191,23 @@ export class ChatSessionController {
   }
 
   async send(requestId: string, text: string): Promise<void> {
+    if (this.disposed || !text.trim()) return
+    await this.relationshipTurns.waitForIdle()
     if (this.disposed) return
-    await this.session.chat.sendUserMessage(requestId, text)
+    const characterId = this.config.currentCharacter
+    const generation = this.generation
+    this.relationshipTurns.begin({
+      characterId,
+      generation,
+      requestId,
+      userText: text
+    })
+    try {
+      await this.session.chat.sendUserMessage(requestId, text)
+    } catch (error) {
+      this.relationshipTurns.fail(requestId)
+      throw error
+    }
   }
 
   async clear(requestId: string): Promise<void> {
@@ -201,6 +232,7 @@ export class ChatSessionController {
 
       if (this.disposed) return
 
+      this.relationshipTurns.invalidate()
       this.session.chat.cancel()
       this.generation = generation
       this.session = nextSession
@@ -213,6 +245,7 @@ export class ChatSessionController {
 
     this.disposed = true
     this.generation += 1
+    this.relationshipTurns.invalidate()
     this.session.chat.cancel()
     this.options.cancelVoice()
   }
@@ -223,12 +256,22 @@ export class ChatSessionController {
 
   private createSession(config: AppConfig, generation: number): ChatSession {
     const profile = profileForCharacter(config.currentCharacter)
-    const conversation = new ConversationManager(config.llm.maxHistory, profile.systemPrompt)
+    const conversation = new ConversationManager(config.llm.maxHistory, () =>
+      buildCharacterSystemPrompt(
+        profile,
+        this.options.relationshipStore.snapshot(profile.id)
+      ))
     const provider = this.options.createProvider(config, profile)
     const chat = new ChatManager(conversation, provider, (event) => {
-      if (!this.disposed && generation === this.generation) {
-        this.options.onChatEvent(event)
-      }
+      if (
+        this.disposed
+        || profile.id !== this.config.currentCharacter
+        || generation !== this.generation
+      ) return
+
+      if (event.type === 'complete') this.relationshipTurns.complete(event.requestId)
+      if (event.type === 'error') this.relationshipTurns.fail(event.requestId)
+      this.options.onChatEvent(event)
     })
     return { chat }
   }

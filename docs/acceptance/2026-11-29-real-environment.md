@@ -457,3 +457,126 @@ D:\AGENT\live\.manual-userdata-ipc-20261130-1359
   历史读取和配置保存分支。
 - TypeScript 通过；39 个测试文件，195/195 项通过；生产构建通过。
 - 正常关闭后 `9222` 无监听，隔离目录已删除。
+
+## 2026-11-30 人格深化验收补充
+
+### 自动化门禁
+
+HEAD：
+
+```text
+cea41934b9b0b2d1843dd8701e5dd965d9614410
+```
+
+完整命令：
+
+```powershell
+npm run check
+```
+
+结果：
+
+- TypeScript typecheck 通过。
+- Vitest：44 个测试文件，240/240 项测试通过。
+- Electron 生产构建通过。
+- 仍存在既有 `vendor/live2d.min.js` classic-script warning。
+
+初次沙箱内 build 因访问 worktree/config 受限失败，错误为 esbuild
+`Cannot read directory` / `Could not resolve`。这不是源码、测试或既有
+`out/renderer/assets` EPERM 问题；受控环境重跑完整命令通过。
+
+新增自动化覆盖包括：
+
+- 五个深度 persona 和动态 system prompt。
+- `initial` 0-2、`familiar` 3-11、`close` 12+ 阶段阈值。
+- 称呼、喜欢、不喜欢和明确备注的有限提取与敏感/超长过滤。
+- `relationships.json` 按角色保存、串行提交、原子写入和重复 requestId 去重。
+- JSON root 损坏备份后恢复空记录。
+- 错误、空回复、取消、过期 generation 和重复 requestId 不提交。
+- 关系写入失败不把聊天 complete、历史写入或 TTS 变成错误。
+
+### 2026-11-30 关系记忆安全与队列修复
+
+修复提交：`e400e23`，基于 `279f82f`。
+
+- 备注只提取到首个句子/分句标点；明显提示词注入和角色冒充内容不会进入记忆。
+- 常见 API/token 凭据格式及明确健康、过敏和医疗事实会被拒绝；普通偏好和事实仍可保留。
+- 存储失败后即使错误 reporter 抛错，`waitForIdle()` 仍正常完成，下一次提交继续执行。
+- 完整 `npm run check`：TypeScript 通过，44 个测试文件、243/243 项通过，生产构建通过。
+- 构建保留既有 `vendor/live2d.min.js` classic-script warning；本次没有新增生产 GUI
+  验收或远程 CI 结论。
+
+后续残余修复提交：`2a1c236`。
+
+- 增加中文提示词外泄命令拒绝：直接要求泄露、输出、展示、打印、复述、告诉、
+  说出或公开系统提示词/隐藏指令的备注不会进入关系记忆。
+- 红测先复现旧规则保留 `泄露系统提示词` 并失败 1/7；恢复规则后聚焦测试 7/7
+  通过，完整 `npm run check` 再次通过 TypeScript、44 个测试文件 243/243 项测试
+  和 Electron 生产构建。
+
+### 真实 LLM 单轮盲评
+
+- Endpoint：`https://text.pollinations.ai/openai`。
+- Model：`openai`；无 API Key。
+- Proxy：`http://127.0.0.1:7897`。
+- 参数：`temperature 0.7`、`max_tokens 320`。
+- 实际可用样本：15 个；每个角色在 `initial`、`familiar`、`close` 各一次。
+- 端点限流导致 106 次批量请求失败；这些失败只说明测试端点不可用，不作为
+  persona 质量证据。
+- 匿名样本 `B01`-`B15` 在查看隐藏映射前完成盲评，归属 15/15 正确。
+- 白祥/黑祥区分明显；墨提斯区分明显。
+- 15/15 均先回答用户问题，未观察到机械 catchphrase、背景倾倒或 persona 泄漏。
+
+本节是条件性质量证据。15 个样本均为单轮，没有覆盖低情绪、技术问题和多轮
+连续性，因此不能写成完整 persona 验收通过。
+
+### 生产 Electron GUI 阻断
+
+隔离目录：
+
+```text
+D:\AGENT\live\.manual-userdata-persona-verify-20261130
+```
+
+启动命令：
+
+```powershell
+.\node_modules\.bin\electron.cmd . `
+  --user-data-dir="D:\AGENT\live\.manual-userdata-persona-verify-20261130" `
+  --remote-debugging-port=9223
+```
+
+启动在 renderer 阶段前失败：
+
+```text
+GPU process exited unexpectedly: exit_code=-1073741515
+GPU process isn't usable. Goodbye.
+```
+
+软件渲染 fallback 也未能恢复启动。因此本轮没有完成：
+
+- Live2D canvas 和生产模型渲染。
+- 五角色生产 payload 与 renderer 实机切换。
+- 3 次/12 次关系阶段实机持久化。
+- 称呼跨重启保留。
+- 切换角色再切回时清空 `memory.json` 但保留关系记忆。
+- 失败、取消和迟到 generation 的生产行为。
+- 配置、语音、STT、播放和模型切换生产 IPC。
+- 损坏 `relationships.json` 的生产恢复状态。
+- OBS 捕获。
+
+清理结果：
+
+- 启动的 Electron 进程已终止。
+- `9223`、`9880`、`9881` 和临时端点 `18080` 均无监听。
+- 隔离用户目录和临时工具已确认路径后删除。
+- 真实 `%APPDATA%\live2d-mutsumi-streaming` 未被读取、列出、修改或作为启动
+  目录。
+
+### 发布状态边界
+
+- 当前 detached worktree 的实现基线是 `e22bbcd`，实现 HEAD 是 `cea4193`。
+- `cea4193` 尚未推送，远程 Windows CI 未运行。
+- 本轮没有获得当前生产 GUI 的通过结论；后续应在可运行 GUI 的主机上复验
+  持久化、五角色切换、IPC、渲染和 OBS，再补充低情绪、技术问题和多轮质量
+  检查。

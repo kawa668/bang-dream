@@ -85,20 +85,31 @@ npm run build
 - 聊天 busy、历史追加、requestId 隔离。
 - 角色切换事务、generation 隔离、配置保存失败回滚。
 - 配置迁移、数值校验、损坏文件备份、API Key 加密视图。
-- 记忆文件串行和原子写入。
+- 聊天历史和关系记忆的串行、原子写入。
+- 五个深度人格、动态角色提示词、关系阶段阈值和事实过滤；关系备注仅保留一个
+  有界标点子句，并拒绝常见凭据、健康/医疗事实和明显指令/角色冒充内容。
+- 关系记忆只统计当前 generation 的成功非空回复；错误、空回复、取消、过期和
+  重复 requestId 不提交。
+- 关系记忆写入失败不改变聊天 complete、历史写入和 TTS 行为，只记录错误并
+  投递状态提示；reporter 自身抛错会被隔离，后续提交仍能运行。
 - 面板位置、尺寸、页签、拖动/缩放边界。
 - 键盘数字键不干扰输入控件。
 - 输出窗口导航、新窗口拒绝、崩溃恢复和关闭取消。
 - 语音 Provider、TTS/STT 生命周期、音频队列和进程退出。
 - 可信 renderer URL、媒体权限边界和鼠标穿透。
 
-最近一次有效结果（2026-11-30）：
+最近一次有效结果（2026-11-30，`2a1c236`）：
 
 ```text
 TypeScript: pass
-Vitest: 38 files, 187/187 tests passed
-electron-vite build: pass
+Vitest: 44 files, 243/243 tests passed
+electron-vite production build: pass
 ```
+
+该完整门禁在受控环境通过；沙箱内的初次构建失败是 worktree/config 访问被
+拒绝的执行环境问题，不是源码或测试失败。既有
+`vendor/live2d.min.js` classic-script warning 仍然保留。当前执行环境未能进入
+生产 renderer，不能把本轮当作生产 GUI 回归。
 
 ## 用户数据隔离
 
@@ -121,7 +132,23 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 ```
 
 首次测试前确认该路径是空的或明确属于测试。不要把 `.manual-userdata`、
-`.acceptance` 或其中的日志/历史提交到 Git。
+`.acceptance`、`relationships.json` 或其中的日志/历史/关系记忆提交到 Git。
+
+隔离 `userData` 中除 `config.json`、`memory.json` 外，还会保存：
+
+```text
+relationships.json
+```
+
+`relationships.json` 保存五个角色各自的轻量关系记忆。有效文件为
+`version: 1` 和 `characters` 根对象；单条角色记录无效时只重置该角色，其他角色
+保留。JSON 根结构损坏时，主进程会把它改名为
+`relationships.json.corrupt-<timestamp>`，然后恢复空记录，并在 renderer-ready
+后显示恢复状态。
+
+清空聊天历史或切换角色时，不要手工删除或覆盖 `relationships.json` 来验证
+聊天清空；关系记忆是独立持久化数据，预期继续保留。只有明确测试数据恢复时才
+可以在隔离目录内构造损坏文件。
 
 验证结束后应关闭应用，并确认：
 

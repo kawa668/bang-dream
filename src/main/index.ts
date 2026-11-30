@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session } 
 import type { ChatEvent } from './chat/chatManager'
 import { ChatSessionController } from './chat/chatSessionController'
 import { OpenAICompatibleProvider } from './chat/llmProvider'
+import { RelationshipMemoryStore } from './chat/relationshipMemoryStore'
 import { ConfigService } from './config'
 import { ElectronSecretStore } from './electronSecretStore'
 import type { AppConfig } from '../shared/chat'
@@ -260,6 +261,15 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     }
   )
   memoryStore = store
+  const relationshipStore = new RelationshipMemoryStore(
+    join(app.getPath('userData'), 'relationships.json'),
+    {
+      onRecovery: () => {
+        queueOutputStatus('角色关系记忆损坏，已备份原文件并恢复为空记录')
+      }
+    }
+  )
+  await relationshipStore.load()
   chatSessionController = new ChatSessionController({
     config: loadedConfig,
     applyCharacter: (config, characterId) => service.applyCharacter(config, characterId),
@@ -294,6 +304,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     },
     onError: (requestId, message) => {
       sendToOutput('chat:error', { requestId, message })
+    },
+    relationshipStore,
+    onRelationshipError: (error) => {
+      writeErrorLog(error)
+      queueOutputStatus('角色关系记忆保存失败，本次记录可能无法保留')
     }
   })
   const past = await store.load()
