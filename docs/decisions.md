@@ -279,7 +279,6 @@ JSON 语法损坏时：
 - 语音打断、Wake Word、唇形同步。
 - 把整个 `main/index.ts` 拆成多个服务的大规模重构。
 - 将 `OutfitId` 改成全局封闭联合类型的大规模 IPC 改造。
-- ElectronAudioSink 按音频时长动态调整超时。
 - 自动恢复 renderer 崩溃并循环 reload。
 - Git LFS、Windows 安装器、自动更新、CI 发布流水线；这些需要独立设计和
   发布流程决策。
@@ -320,3 +319,19 @@ JSON 语法损坏时：
 
 自动化覆盖旧请求先完成、旧请求后完成和最新请求失败；隔离生产环境已通过延迟
 旧请求后的真实窗口切换验收。
+
+## 19. WAV 播放超时按音频时长计算
+
+**状态：已采用**
+
+- GPT-SoVITS 返回完整 WAV，因此主进程可直接解析 `fmt` 和 `data` chunk。
+- 播放超时取基础 30 秒与“音频时长 + 15 秒余量”的较大值。
+- 无法解析 WAV 时回退基础 30 秒，不使用无限等待。
+- 正常 `ended`、播放错误和主动停止都会立即结算并清除计时器。
+
+实现位置：
+
+- `src/main/voice/electronAudioSink.ts`
+- `tests/voice/electronAudioSink.test.ts`
+
+该方案不增加 renderer 到主进程的新 IPC，也不依赖浏览器先报告音频时长。

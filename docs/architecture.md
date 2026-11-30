@@ -271,8 +271,9 @@ chat:complete
 端口从 `voice.ttsEndpoint` 推导。应用自己的子进程会被管理并在关闭时退出；
 应用探测到的外部服务不会被错误地强制接管。
 
-`ElectronAudioSink` 当前使用固定 `30000ms` 播放等待超时。这是已知暂缓项，
-长音频可能需要重新评估。
+`ElectronAudioSink` 解析完整 WAV 的 `fmt` 和 `data` chunk，以基础
+`30000ms` 与“音频时长 + `15000ms` 余量”中的较大值作为播放超时。无法解析
+WAV 时回退到基础 `30000ms`。正常结束、播放错误和主动停止都会清理计时器。
 
 ### STT
 

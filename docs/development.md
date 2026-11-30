@@ -95,7 +95,7 @@ npm run build
 
 ```text
 TypeScript: pass
-Vitest: 35 files, 176/176 tests passed
+Vitest: 36 files, 181/181 tests passed
 electron-vite build: pass
 ```
 
@@ -228,4 +228,4 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 - 没有完整 CSP。
 - 没有 Git LFS 配置。
 - 没有 Electron E2E 测试；当前真实窗口行为仍需人工验收。
-- `ElectronAudioSink` 固定 30 秒等待超时，长语音需要后续评估。
+- `ElectronAudioSink` 按 WAV 时长计算播放等待时间；非法 WAV 回退固定 30 秒。

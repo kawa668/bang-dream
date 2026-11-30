@@ -92,7 +92,7 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
 最近一次有效完整验证（2026-11-30）：
 
 - TypeScript 类型检查通过。
-- 35 个测试文件，176/176 项测试通过。
+- 36 个测试文件，181/181 项测试通过。
 - Electron 生产构建通过。
 - 仍存在 `vendor/live2d.min.js` classic script 打包警告。
 

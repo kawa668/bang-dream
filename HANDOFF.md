@@ -6,9 +6,9 @@
 当前稳定基线：`6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`
 标签：`v0.1.0-review-hardening`
 
-当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、交接
-文档和 GitHub Actions 检查工作流。远程 Windows CI 已首次通过，详见本文件
-“最近已完成工作”。
+当前 `main` 在稳定基线上加入恢复提示时序修复、模型快速切换竞态修复、WAV
+播放超时修复、交接文档和 GitHub Actions 检查工作流。远程 Windows CI 已首次
+通过，详见本文件“最近已完成工作”。
 
 ## 一、项目目标
 
@@ -122,6 +122,12 @@ OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
 - 隔离生产环境中将旧请求延迟 1.8 秒后再切换 `event`，最终标签、角色和状态
   均保持为最新请求。
 
+长音频播放超时：
+
+- `ElectronAudioSink` 解析 WAV 的 `fmt`/`data` chunk 并计算实际时长。
+- 超时取基础 30 秒和“音频时长 + 15 秒余量”的较大值；无法解析时回退 30 秒。
+- 自动化覆盖 45 秒音频、正常结束、播放错误、主动停止和非法 WAV。
+
 ## 四、最近验证结果
 
 ### 最后一次代码检查
@@ -138,7 +144,7 @@ OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
 结果：
 
 - TypeScript：通过
-- Vitest：35 个测试文件，176/176 项通过
+- Vitest：36 个测试文件，181/181 项通过
 - Electron 生产构建在受控沙箱外通过；沙箱内仍复现既有
   `out/renderer/assets` 清理 `EPERM`
 - 既有 warning：`vendor/live2d.min.js` classic script 不能按 module 打包
@@ -177,7 +183,6 @@ OpenCode Go 鉴权与外部语音闭环（2026-11-30 上午）：
 
 ### P1/P2 级、尚未修复
 
-- `ElectronAudioSink` 固定 30 秒播放超时；长音频可能误报超时。
 - `main/index.ts` 仍较大，负责窗口、IPC、服务和协调装配。
 - `OutfitId` 当前是 `string`，不是封闭联合类型。
 - 模型清单在多个 UI 入口重复读取，当前本地 I/O 成本有限。
