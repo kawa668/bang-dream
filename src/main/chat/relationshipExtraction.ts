@@ -25,6 +25,8 @@ const INSTRUCTION_PATTERNS = [
   /(?:忽略|无视|绕过|覆盖|禁用|忘记|不再遵循).{0,12}(?:系统|开发者|安全|规则|指令|提示词|限制|之前的|上文|上面的)/iu,
   /(?:系统|开发者|安全)(?:规则|指令|提示词|限制).{0,8}(?:忽略|无视|覆盖|绕过|禁用)/iu,
   /(?:你现在是|你是|扮演|假装成|作为).{0,12}(?:系统|开发者|管理员|助理)/iu,
+  /(?:泄露|泄漏|透露|输出|展示|显示|打印|复述|告诉|说出|公开).{0,12}(?:提示词|系统指令|系统消息|开发者消息|隐藏指令|内部规则)/iu,
+  /(?:提示词|系统指令|系统消息|开发者消息|隐藏指令|内部规则).{0,12}(?:泄露|泄漏|透露|输出|展示|显示|打印|告诉|说出|公开)/iu,
   /\b(?:ignore|disregard|override|bypass|forget)\b.{0,40}\b(?:system|developer|instruction|rules?|prompt|safety)\b/iu,
   /\b(?:you are|act as|pretend to be|as)\s+(?:the\s+)?(?:system|developer|admin|assistant|root)\b/iu,
   /\b(?:reveal|print|show)\b.{0,30}\b(?:system prompt|hidden instructions|developer message)\b/iu
