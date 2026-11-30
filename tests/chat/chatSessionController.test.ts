@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ChatSessionController } from '../../src/main/chat/chatSessionController'
 import type {
   ChatSessionControllerOptions
 } from '../../src/main/chat/chatSessionController'
 import type { ChatEvent } from '../../src/main/chat/chatManager'
+import { RelationshipMemoryStore } from '../../src/main/chat/relationshipMemoryStore'
 import {
   LLMRequestCancelledError,
   type LLMProvider
@@ -17,6 +21,7 @@ import { createEmptyRelationshipMemory } from '../../src/shared/relationshipMemo
 import type { CharacterId } from '../../src/shared/characterProfiles'
 import type { AppConfig, ChatMessage } from '../../src/shared/chat'
 import type { VoiceId } from '../../src/shared/voice'
+import { InMemoryRelationshipStore } from './relationshipTestUtils'
 
 const defaultTestConfig: AppConfig = {
   llm: {
@@ -60,6 +65,12 @@ function expectedSystemPrompt(characterId: CharacterId): string {
   )
 }
 
+const memoryCleanups: Array<() => Promise<void>> = []
+
+afterEach(async () => {
+  await Promise.all(memoryCleanups.splice(0).map((cleanup) => cleanup()))
+})
+
 function createController(
   overrides: Partial<ChatSessionControllerOptions> = {}
 ): ChatSessionController {
@@ -92,8 +103,34 @@ function createController(
     onClear: () => {},
     onCharacterChanged: () => {},
     onError: () => {},
+    relationshipStore: new InMemoryRelationshipStore(),
+    onRelationshipError: () => {},
     ...overrides
   })
+}
+
+async function createControllerWithMemory(
+  overrides: Partial<ChatSessionControllerOptions> = {}
+) {
+  const dir = await mkdtemp(join(tmpdir(), 'controller-relationships-'))
+  memoryCleanups.push(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'relationships.json')
+  const store = new RelationshipMemoryStore(file)
+  await store.load()
+  const payloads: ChatMessage[][] = []
+  const relationshipErrors: unknown[] = []
+  const controller = createController({
+    relationshipStore: store,
+    onRelationshipError: (error) => relationshipErrors.push(error),
+    createProvider: () => ({
+      async *chat(messages) {
+        payloads.push(messages)
+        yield 'ok'
+      }
+    }),
+    ...overrides
+  })
+  return { controller, store, payloads, relationshipErrors, file }
 }
 
 describe('ChatSessionController', () => {
@@ -456,4 +493,161 @@ describe('ChatSessionController', () => {
     expect(controller.characterId).toBe('mutsumi')
     expect(events).toEqual([])
   })
+
+  it('uses stored relationship memory in the next turn prompt', async () => {
+    const { controller, store, payloads } = await createControllerWithMemory()
+
+    for (let index = 0; index < 3; index += 1) {
+      await controller.send(
+        `req-${index}`,
+        index === 0 ? '以后叫我小羽' : '继续聊天'
+      )
+    }
+    await vi.waitFor(() => {
+      expect(store.snapshot('mutsumi').completedTurns).toBe(3)
+    })
+
+    await controller.send('req-stage', '检查阶段')
+
+    expect(payloads[3][0].content).toContain('熟悉')
+    expect(payloads[3][0].content).toContain('小羽')
+  })
+
+  it('preserves relationship memory while clearing chat on character switches', async () => {
+    const { controller, store, payloads } = await createControllerWithMemory()
+
+    await controller.send('req-1', '叫我小羽')
+    await vi.waitFor(() => {
+      expect(store.snapshot('mutsumi').completedTurns).toBe(1)
+    })
+    await controller.switchTo('anon', 'switch')
+
+    expect(store.snapshot('mutsumi').completedTurns).toBe(1)
+    expect(store.snapshot('anon').completedTurns).toBe(0)
+
+    await controller.switchTo('mutsumi', 'switch-back')
+    await controller.send('req-2', '继续')
+    await vi.waitFor(() => {
+      expect(store.snapshot('mutsumi').completedTurns).toBe(2)
+    })
+
+    expect(payloads.at(-1)?.[0].content).toContain('小羽')
+  })
+
+  it('does not commit failed or stale-generation turns', async () => {
+    let release!: () => void
+    let started!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const requestStarted = new Promise<void>((resolve) => { started = resolve })
+    let providerCalls = 0
+    const { controller, store } = await createControllerWithMemory({
+      createProvider: () => ({
+        async *chat() {
+          providerCalls += 1
+          if (providerCalls === 1) throw new Error('failed reply')
+          started()
+          await gate
+          yield 'late reply'
+        }
+      })
+    })
+
+    await controller.send('failed-request', '叫我小羽')
+    expect(store.snapshot('mutsumi').completedTurns).toBe(0)
+
+    const oldSend = controller.send('stale-request', '叫我小羽')
+    await requestStarted
+    await controller.switchTo('anon', 'switch')
+    release()
+    await oldSend
+
+    expect(store.snapshot('mutsumi').completedTurns).toBe(0)
+    expect(store.snapshot('anon').completedTurns).toBe(0)
+  })
+
+  it('does not count blank user messages or blank assistant replies', async () => {
+    let blankReply = true
+    const { controller, store } = await createControllerWithMemory({
+      createProvider: () => ({
+        async *chat() {
+          yield blankReply ? '   ' : 'ok'
+        }
+      })
+    })
+
+    await controller.send('blank-user', '   ')
+    await controller.send('blank-assistant', '继续')
+    blankReply = false
+    await controller.send('valid', '继续')
+    await vi.waitFor(() => {
+      expect(store.snapshot('mutsumi').completedTurns).toBe(1)
+    })
+  })
+
+  it('keeps complete events and later sends usable when relationship writes fail', async () => {
+    const events: string[] = []
+    const { controller, relationshipErrors, file } = await createControllerWithMemory({
+      onChatEvent: (event) => events.push(event.type)
+    })
+    await mkdir(file)
+
+    await controller.send('first', '叫我小羽')
+    await controller.send('second', '继续')
+    await controller.send('third', '继续')
+
+    expect(events.filter((type) => type === 'complete')).toHaveLength(3)
+    expect(relationshipErrors).toHaveLength(2)
+    await vi.waitFor(() => {
+      expect(relationshipErrors).toHaveLength(3)
+    })
+  })
+
+  it.each(['switch-persist', 'switch-clear', 'config-persist', 'clear-memory'] as const)(
+    'does not invalidate a pending turn when %s fails',
+    async (failure) => {
+      let release!: () => void
+      let started!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const requestStarted = new Promise<void>((resolve) => { started = resolve })
+      const { controller, store } = await createControllerWithMemory({
+        createProvider: () => ({
+          async *chat() {
+            started()
+            await gate
+            yield 'reply'
+          }
+        }),
+        persist: async () => {
+          if (failure === 'switch-persist' || failure === 'config-persist') {
+            throw new Error('persist failed')
+          }
+        },
+        clearMemory: async () => {
+          if (failure === 'switch-clear' || failure === 'clear-memory') {
+            throw new Error('clear failed')
+          }
+        }
+      })
+
+      const pending = controller.send('pending', '叫我小羽')
+      await requestStarted
+      if (failure.startsWith('switch')) {
+        await controller.switchTo('anon', 'switch')
+      } else if (failure === 'config-persist') {
+        await expect(controller.updateConfig({
+          ...defaultTestConfig,
+          llm: { ...defaultTestConfig.llm, model: 'gpt-4o' }
+        })).rejects.toThrow('persist failed')
+      } else {
+        await controller.clear('clear')
+      }
+
+      release()
+      await pending
+
+      await vi.waitFor(() => {
+        expect(store.snapshot('mutsumi').completedTurns).toBe(1)
+      })
+    }
+  )
 })
