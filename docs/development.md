@@ -84,6 +84,7 @@ npm run build
 npm run check:bundle
 npm run smoke:electron
 npm run smoke:models
+npm run smoke:models:full
 npm run fault:electron
 npm run smoke:voice -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
@@ -93,9 +94,10 @@ npm run smoke:microphone -- --voice 若叶睦
 Vitest 测试、生产构建和 renderer bundle 门禁。`check:bundle` 扫描
 `out/renderer/index.html`、JS 和 CSS，拒绝 `CHARACTER_PERSONAS` 私有文本
 进入前端产物，并解析生产 HTML 的 CSP 元标签，确认其与严格生产策略完全
-一致。`smoke:electron`、`smoke:models`、`fault:electron`、`smoke:voice` 与
-`smoke:microphone` 会启动真实 Electron 窗口，因此不包含在 `check` 中；应先
-完成构建，再分别运行。`smoke:models` 还要求可见桌面 WebGL；`smoke:voice`
+一致。`smoke:electron`、`smoke:models`、`smoke:models:full`、
+`fault:electron`、`smoke:voice` 与 `smoke:microphone` 会启动真实 Electron
+窗口，因此不包含在 `check` 中；应先完成构建，再分别运行。两个模型视觉命令
+还要求可见桌面 WebGL；`smoke:voice`
 与 `smoke:microphone` 还要求本机 GPT-SoVITS/Faster Whisper 依赖、权重、
 参考音频和 GPU，`smoke:microphone` 另外依赖本机默认扬声器与麦克风，默认
 不进入 CI。
@@ -161,8 +163,9 @@ electron-vite production build: pass
 PR #2 已合并到 `main` 为 `da43753`，远端 Windows `Check` 运行
 `46400180716` 记录为成功。PR #3 随后合并为 `b6d6a30`；其分支与 PR 的
 Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了测试临时
-目录清理与后台关系写入的 Windows 时序竞态，后续修复增加显式等待与 gate
-回归测试，当前完整门禁为 49 个文件、359/359 项通过。
+目录清理与后台关系写入的 Windows 时序竞态。修复增加显式等待与 gate
+回归测试并经 PR #4 合并为 `dd221e8`，远端 Windows CI 通过；当前完整门禁为
+49 个文件、359/359 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
 关系记忆成功计数、阶段推进、角色隔离、跨重启恢复和失败路径验收。详细证据见
@@ -232,9 +235,13 @@ status=随机动作模式
 非透明/不透明/彩色像素；运行时 motions 定义数 `42..107`、expressions
 元数据数 `18..29` 与各自 `model.json` 精确一致，且每套首条现有动作均经
 IPC 接受并更新精确动作状态。该命令是可选的逐套加载、可见渲染、元数据数量
-和首条动作证据；未逐条播放全部 motions 或应用全部 expressions，不替代
-主观画质、逐帧动作质量、OBS、人类手持硬件输入或长时间稳定性验收。详细
-结果见 `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+和首条动作证据。同日新增的 `smoke:models:full` 逐条覆盖 1303 个 motion
+group、2534/2534 条 motion 规格和 696/696 个 expression，为每一项核对真实
+运行时启动/应用状态并检查裁剪透明 PNG 的可见像素，共 3230 个采样帧通过；
+最弱帧为 alpha `28645`、opaque `27981`、color `11317`。该证据仍不证明每条
+动作完整时长、完整转场逐帧无穿模、主观画质、OBS、人类手持硬件输入或长时
+稳定性。详细结果见 `docs/acceptance/2026-12-20-model-visual-smoke.md` 与
+`docs/acceptance/2026-12-20-full-model-visual-smoke.md`。
 
 2026-12-20 新增的 `smoke:voice` 在真实生产 Electron 中完成了五套音色的
 GPT-SoVITS 合成、renderer 播放、WAV 经 IPC 回送和 Faster Whisper
@@ -301,7 +308,7 @@ GPU。
 - CDP/DOM 验收不能替代 Win32 系统级鼠标命中或人类手持硬件穿透验收。
 - OBS 窗口采集已复验通过；2026-12-20 的真实语音、麦克风、系统级指针和
   26 套模型逐套渲染验收各有独立记录，仍不能外推为真人、多设备/噪声、
-  人类手持硬件或全部动作长稳验收。
+  人类手持硬件、每条动作完整时长/逐帧画质或长稳验收。
 
 ## 用户数据隔离
 
@@ -527,21 +534,22 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 - 没有自动安装器、自动更新和发布签名。
 - 已有 `.github/workflows/check.yml`，会在 Windows runner 上执行
   `npm ci`、类型检查、模型引用、Python 语法、测试、构建、renderer bundle
-  隐私检查、Electron 生产冒烟及真实故障注入。PR #3 的分支/PR Windows 运行
-  `50630325174` / `50630349057` 已通过并合并为 `b6d6a30`；合并后的
-  `main` 运行 `50631287976` 暴露测试清理竞态，后续修复新增关系提交收敛等待
-  与 gate 测试，远端修复结果以新的 PR 运行记录为准。
+  隐私检查、Electron 生产冒烟及真实故障注入。PR #3 的
+  `50630325174` / `50630349057` 与合并后暴露的测试清理竞态修复 PR #4
+  均已完成，当前 `main` 为 `dd221e8`；本地完整门禁为 49 个文件、
+  359/359 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。
 - 现有自动化覆盖最小 Electron 生产冒烟和 15 类真实故障注入；可选的
   `smoke:models` 已在隔离生产 Electron 中逐套验证 26 套模型加载、透明截图
-  可见像素、运行时 motions/expressions 数量与首条动作，但未逐条播放全部
-  动作或应用全部 expressions，不替代主观画质、逐帧动作质量、OBS 或长稳。
+  可见像素、运行时 motions/expressions 数量与首条动作；`smoke:models:full`
+  已逐条验证 2534 条 motion 规格和 696 个 expression 的启动/应用状态与裁剪
+  采样帧，但不证明每条动作完整时长、逐帧转场质量、主观画质、OBS 或长稳。
   `smoke:voice` 已在本机以真实依赖通过五套 TTS 权重和 Faster Whisper 模型，
   `smoke:microphone` 已在本机默认设备通过真实权限、Opus 录音和声学转写。
   Win32 系统级指针输入已通过一次隔离生产验收；真人、噪声/多设备/距离、
-  长时间稳定性、人类手持硬件输入、完整 E2E、全部 motions/expressions
-  逐条视觉和主观音质仍需后续专项测试或人工验收。
+  长时间稳定性、人类手持硬件输入、完整 E2E、每条 motion 完整时长/完整
+  转场逐帧画质和主观音质仍需后续专项测试或人工验收。
 - `ElectronAudioSink` 按 WAV 时长计算播放等待时间；非法 WAV 回退固定 30 秒，
   超时会先发送 `voice:stop` 再拒绝等待。

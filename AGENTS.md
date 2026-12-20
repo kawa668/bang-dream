@@ -16,11 +16,11 @@
 历史 review-hardening 基线：`v0.1.0-review-hardening`，对应提交
 `6d0de4172194ffb5d16ab0dc6f7b7bff4352ae18`。
 
-当前 `main` 已合并 PR #2（`da43753cbc7cab59fd76375812ff2a134784ef44`）和
-PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）。PR #3 的分支及 PR
-Windows `Check` 均通过，但合并后的 `main` 运行 `50631287976` 暴露了测试
-清理与后台关系写入的 Windows 时序竞争；后续提交已增加关系提交收敛等待、
-确定性 gate 回归测试并更新测试计数至 49 个文件、359/359 项。
+当前 `main` 已合并 PR #2（`da43753cbc7cab59fd76375812ff2a134784ef44`）、
+PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
+（`dd221e86ef542f11d3b790d29590b20be5705b88`）。PR #3 合并后的 Windows
+测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4 将该修复
+带入 `main`；当前测试为 49 个文件、359/359 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -175,12 +175,14 @@ Windows `Check` 均通过，但合并后的 `main` 运行 `50631287976` 暴露�
     托管 PID 退出；独立系统播放器输出真实 GPT-SoVITS 声源，避免 Electron
     自身回放被默认回声消除抑制。该证据不等于真人语音、不同设备或噪声环境、
     长时间稳定性、逐字准确率、主观音质或真实物理鼠标/按键验收。
-25. `smoke:models` 是依赖可见桌面 WebGL 的可选逐模型验收，不加入默认
-    `check` 或 CI。它逐套驱动现有模型按钮，核对唯一运行时 `Live2DModel`、
-    motions/expressions 数量与各 `model.json` 一致、透明页面截图含足量彩色
-    可见像素，并播放一套模型的首条现有动作；不得把该证据表述成全部 motions
-    或全部 expressions 的逐条视觉验收，也不替代人工画质、长稳、OBS 或硬件
-    输入验收。
+25. `smoke:models` 与 `smoke:models:full` 都是依赖可见桌面 WebGL 的可选
+    程序验收，不加入默认 `check` 或 CI。`smoke:models` 快速逐套驱动现有
+    模型按钮，核对唯一运行时 `Live2DModel`、运行时 motions/expressions
+    与各 `model.json` 一致、透明页面截图含足量彩色可见像素，并播放一套
+    模型的首条现有动作。`smoke:models:full` 另逐条强制启动全部 motion 规格、
+    逐个应用全部 expression，核对运行时加载与当前索引，并为每一项检查
+    裁剪后的可见采样帧；不得把该采样证据表述成完整时长播放、逐帧无穿模、
+    主观画质、长稳、OBS 像素或物理/人类硬件输入验收。
 
 ## 已确认的交互约束
 
@@ -202,6 +204,7 @@ npm run check:bundle
 npm run check
 npm run smoke:electron
 npm run smoke:models
+npm run smoke:models:full
 npm run fault:electron
 npm run smoke:voice -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
@@ -636,8 +639,8 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
   复用 `electronHarness` 在仓库外临时 `--user-data-dir` 启动生产构建，默认
   不加入 `check`/CI。
 - 脚本逐套点击 manifest 的 26 个现有模型按钮，等待活动按钮、`#panel-model`
-  和 `当前服装：<id>` 状态一致；要求 Ticker 中恰有一个运行时 `Live2DModel`、
-  有效 `367×459` CSS 包围盒、WebGL 未丢失、无 fatal。
+  和当前模型动作按钮全集一致；要求 Ticker 中恰有一个切换后的运行时
+  `Live2DModel`、有效 `367×459` CSS 包围盒、WebGL 未丢失、无 fatal。
 - 脚本从对应源 `model.json` 读取预期数量并与运行时精确比较：26 套
   motions 为 `42..107`、expressions 元数据为 `18..29`，动作按钮数为
   `40..105`，全部逐套一致。
@@ -649,18 +652,45 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
 - 脚本逐套点击真实 `.action-buttons button` 首条动作，26 套状态均变为对应
   `动作：<action>`；最终结果为 `models=26, allActions=true,
   tempCleaned=true`。Electron 正常关闭，临时目录 `0` 遗留。
-- 边界是每套只实播首条动作；全部 motions 的逐动作视觉与 696 个 expressions
-  的逐条应用未覆盖，运行时 expressions 只验证元数据数量，引用文件存在性由
-  `check:models` 覆盖。新增脚本后 `npm run check` 通过：49 个测试文件、
-  358/358 项测试、3334 个模型引用、构建及 renderer bundle/CSP 门禁全通过。
-  证据见 `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+- 当时该快速阶段每套只实播首条动作，尚未覆盖全部 motions 的逐动作视觉与
+  696 个 expressions 的逐条应用；运行时 expressions 只验证元数据数量，
+  引用文件存在性由 `check:models` 覆盖。新增脚本后 `npm run check` 通过：
+  49 个测试文件、358/358 项测试、3334 个模型引用、构建及
+  renderer bundle/CSP 门禁全通过。证据见
+  `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+
+2026-12-20 交付分支完成全量 motions 与 expressions 视觉验收：
+
+- 在 `smoke:models` 快速模式之外新增可选
+  `npm run smoke:models:full`，逐条覆盖 26 套模型的 1303 个 motion group、
+  2534 条 motion 规格和 696 个 expression，共 3230 个逐项可见采样帧；
+  实现提交为 `ffa7cfe`。
+- 全量模式从源 `model.json` 精确核对运行时 group/组内规格/expression 清单；
+  每条 motion 经真实 `Live2DModel.motion(group, index, 3)` 启动并核对
+  加载、playing、currentGroup/currentIndex，每个 expression 经真实
+  `Live2DModel.expression(index)` 应用并核对加载与 currentExpression。
+- 模型切换等待绑定切换后的新 `Live2DModel` 对象身份和目标动作按钮全集，
+  不再依赖会被 15 秒随机动作覆盖的状态栏文案；快速路径继续逐套确认唯一
+  运行时模型、整页透明截图和真实首条动作。
+- 每个全量项等待后以模型包围盒加 48 CSS px、0.5 缩放抓取透明 PNG，要求
+  alpha≥16 至少 5000 像素、不透明至少 4000、彩色至少 1500、较亮至少 4000，
+  包围盒至少 60×150，且 WebGL 未丢失、无 fatal。
+- 实际输出：`models=26, motionGroups=1303, motions=2534/2534,
+  expressions=696/696, visualFrames=3230, minFrameAlpha=28645,
+  minFrameOpaque=27981, minFrameColor=11317, allActions=true,
+  tempCleaned=true`。运行后 Electron 进程与隔离临时目录均为 0 遗留。
+- 边界仍是每个 motion/expression 启动或应用后的一个采样帧，不证明每条
+  motion 播放到自然结束、完整转场逐帧无穿模/裁切、主观画质、OBS 像素、
+  真人/多设备/噪声或长时间显存/内存稳定性。详见
+  `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。
 
 2026-12-20 交付状态：PR #3 已合并为
-`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`。合并后的 `main` Windows
-`Check` 运行 `50631287976` 因测试临时目录与关系后台写入竞态失败；后续提交
-增加 `ChatSessionController.waitForRelationshipIdle()`、清理前收敛和 gate
-回归测试，当前完整门禁为 49 个文件、359/359 项。上述阶段记录中的
-“工作区/尚未提交”保留为当时状态，当前状态以 `git` 和最新 CI 为准。
+`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`，随后 PR #4 将测试清理竞态修复
+合并为 `dd221e86ef542f11d3b790d29590b20be5705b88`，当前 `main` 与
+`origin/main` 一致；完整门禁为 49 个文件、359/359 项。全量模型验收已在
+`codex/full-motion-expression-visual` 分支提交为 `ffa7cfe`，文档随后提交。
+上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以 `git`
+和最新 CI 为准。
 
 ## 文档索引
 
@@ -679,6 +709,8 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
   验收。
 - `docs/acceptance/2026-12-20-model-visual-smoke.md`：当前最近一次 26 套模型
   逐套加载、透明截图可见像素、运行时 motions/expressions 数量与首条动作验收。
+- `docs/acceptance/2026-12-20-full-model-visual-smoke.md`：当前最近一次 26 套
+  模型全部 motion 规格与 expression 的逐项启动/应用、状态和裁剪采样帧验收。
 - `docs/acceptance/2026-12-02-relationship-memory.md`：当前最近一次关系记忆
   隔离生产验收。
 - `docs/acceptance/2026-11-29-real-environment.md`：历史真实环境验收记录。

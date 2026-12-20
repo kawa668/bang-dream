@@ -64,7 +64,7 @@
 | 语音/STT 端口清理 | 已实现 + 已验证 | 正常关闭后 9880/9881 关闭 |
 | Windows 安装器 | 未实现 | 当前只有 `out/` 构建目录 |
 | 自动更新 | 未实现 | 无 updater |
-| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；PR #3 的 push/pull_request 运行均成功并已合并为 `b6d6a30`，随后 `main` 运行 `50631287976` 暴露测试临时目录清理竞态，修复已加入并新增 gate 回归测试 |
+| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；PR #3 合并后 `main` 运行 `50631287976` 暴露测试临时目录清理竞态，修复与 gate 回归测试经 PR #4 合并为当前 `main` `dd221e8`，远端 Windows CI 通过 |
 | 完整 CSP | 已实现 + 自动化/生产冒烟验证 | 生产严格策略由 Vite 注入并经构建产物精确核对；Electron 冒烟确认策略生效且内联脚本被阻止；开发态只放宽 Vite 样式/HMR；PixiJS 通过官方 `@pixi/unsafe-eval@6.5.10` 兼容，未开放生产 `'unsafe-eval'` |
 | renderer 私有 persona 隔离 | 已实现 + 自动化验证 | `characterFamilies.ts` 拆分角色映射；renderer 依赖图不含 `characterPersonas`；`check:bundle` 扫描 3 个产物文件，96 条私有 persona 文本全部缺席；主进程提示词数据仍在 |
 | Electron 生产冒烟 | 已实现 + 本地验证 | 隔离临时 `--user-data-dir` 启动构建，通过 CDP 核对 renderer、preload/IPC、26 个模型按钮、Pixi/WebGL、当前模型、严格 CSP 和内联脚本拦截；不检查像素，不替代物理输入和真实语音验收 |
@@ -72,7 +72,7 @@
 | Electron 真实语音闭环 | 已实现 + 本机真实验收 | `smoke:voice` 在隔离生产 Electron 中逐套验证五个 GPT-SoVITS 音色、真实 WAV 播放、IPC 回送和 Faster Whisper `large-v3-turbo` 非空转录，并确认 TTS 停用和 Electron 退出后的 PID 清理；不使用真实麦克风，不证明逐字准确率、主观音质或长时间稳定性 |
 | Electron 真实麦克风声学输入 | 已实现 + 本机默认设备验收 | `smoke:microphone` 在系统现有授权下用独立系统播放器输出真实 GPT-SoVITS 固定句，通过页面合成事件触发现有麦克风按钮，验证一次真实 `getUserMedia({audio:true})`、48 kHz 单声道设备、非静音 Opus `MediaRecorder`、轨道释放、IPC 到 Faster Whisper、结果进入输入框和 TTS/STT PID 退出；未重置 Windows 隐私开关或验证首次授权/拒绝弹窗，也不是物理按键、真人、多设备/噪声或长时间稳定性验收 |
 | Electron Win32 系统级指针输入 | 已实现 + 系统级实机验收 | 隔离生产 Electron 中由 `SetCursorPos`/`mouse_event` 经 OS 命中完成模型右键、面板拖动/缩放/关闭、过程外拦截与释放后穿透恢复；后台原生 WinForms 探针收到真实点击，输出矩形始终 `0,0,1708,1020`；不是 CDP 合成事件，也不是人类手持硬件鼠标验收 |
-| Electron 26 套模型逐套渲染 | 已实现 + 本机逐套验收 | `smoke:models` 在隔离生产 Electron 中逐套切换并核对唯一运行时模型、motions/expressions 数量与各自 JSON 一致；透明页面截图均有足量非透明/彩色像素，26 套首条现有动作均更新状态；未逐条播放全部动作/expression，不替代主观画质、OBS 或长稳 |
+| Electron 26 套模型逐套渲染 | 已实现 + 本机逐套与全量采样验收 | `smoke:models` 逐套核对唯一运行时模型、motions/expressions 与各自 JSON 一致、透明截图可见像素和首条 UI 动作；`smoke:models:full` 逐条启动 2534 条 motion 规格、应用 696 个 expression，并检查 3230 个裁剪可见帧，最弱 alpha/opaque/color 为 `28645/27981/11317`；不证明每条动作完整时长、逐帧转场质量或主观画质，不替代 OBS/长稳/硬件输入 |
 | 摄像头面部/身体/手部动捕 | 未实现/历史设计 | 早期设计提到 MediaPipe，但当前源码没有 MediaPipe 依赖或映射模块 |
 | 摄像头画面与模型合成 | 未实现/历史设计 | 没有视频输入合成链路 |
 | 唇形同步、语音打断、Wake Word | 未实现 | 当前 TTS 播放与聊天生成没有唇形/打断协议 |
@@ -138,9 +138,9 @@
 - Python 语法检查通过；不导入或运行 torch/FastAPI/Faster Whisper。
 - 49 个测试文件，359/359 项测试通过。
 - Electron 生产构建在受控沙箱外通过。
-- PR #3 已合并为 `b6d6a30`；其分支/PR Windows 运行成功，但合并后的 `main`
-  run `50631287976` 在测试清理阶段出现 Windows `ENOTEMPTY` 时序失败。后续
-  修复增加 `waitForRelationshipIdle()`、清理前收敛和确定性 gate 测试。
+- PR #3 已合并为 `b6d6a30`；合并后的 `main` run `50631287976` 暴露测试
+  清理竞态，修复增加 `waitForRelationshipIdle()`、清理前收敛和确定性 gate
+  测试，并经 PR #4 合并为当前 `main` `dd221e8`，远端 Windows CI 通过。
 - 仅保留既有 `vendor/live2d.min.js` classic-script warning。
 - API Key endpoint origin 绑定、同源保留、跨源清密钥、新输入重绑定、旧配置
   迁移、陈旧内存绑定拒绝和设置页提示均有回归测试。
@@ -210,9 +210,18 @@
   CDP 透明页面截图为 `2562×1530` 设备像素，26 套角色包围盒 `261..417 ×
   697..803`；最弱 `minAlpha=130339`、`minOpaque=127893`、
   `minColor=58822`，均通过。26 套首条 `.action-buttons` 动作均把状态更新为
-  `动作：<action>`。每套只实播首条动作；全部 motions 的逐条视觉和 696 个
-  expressions 的逐条应用未覆盖，详见
+  `动作：<action>`。该快速阶段每套只实播首条动作，尚未逐条覆盖全部
+  motions 和 696 个 expressions，详见
   `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+- `smoke:models:full` 随后在隔离生产 Electron 中逐条覆盖 26 套模型的
+  1303 个 motion group、2534/2534 条 motion 规格和 696/696 个 expression。
+  每项核对真实运行时加载、播放/currentGroup/currentIndex 或
+  currentExpression，并检查裁剪透明 PNG：3230 个采样帧全部满足 alpha≥5000、
+  opaque≥4000、color≥1500、bright≥4000、可见包围盒至少 `60×150`，无 WebGL
+  丢失或 fatal；最弱为 `minFrameAlpha=28645`、`minFrameOpaque=27981`、
+  `minFrameColor=11317`。该证据是每项启动/应用后的一个采样帧，不是完整
+  时长播放或逐帧动作质量验收；详见
+  `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。
 - `fault:electron` 在普通环境与 `CI=true` 各通过一次：错配历史被隔离并保持爱音
   `037_casual-2023`；慢 SSE 取消后只发一次 `chat:cancelled`、连接关闭、清空
   后新回合可继续；真实临时文件写入期间完成回复被丢弃并取消，rename 失败时
@@ -240,8 +249,9 @@
 - OpenCode Go 之外的其他第三方 OpenAI 兼容 Provider。
 - 黑祥、墨提斯等非默认模型下的完整角色/语音组合。
 - 长时间运行稳定性和内存/GPU 增长。
-- 26 套模型的全部 motions 逐条视觉、696 个 expressions 的逐条应用与主观
-  画质；逐套加载、透明截图可见像素、运行时元数据数量和首条动作已有证据。
+- 26 套模型每条 motion 的完整时长播放、完整转场逐帧无穿模/裁切和主观
+  画质；逐套加载、全部 2534 条 motion 规格与 696 个 expression 的启动/
+  应用状态及单采样帧可见性已有证据。
 - Windows 安装包、升级、签名和干净机器安装。
 - 真人语音、换用其他输入/输出设备、拔插、噪声/距离/音量、多轮长时语音和
   人类手持物理鼠标/触控板/触摸屏硬件输入、多显示器混合 DPI 仍未完成；
@@ -299,5 +309,6 @@
 托管 PID 退出已由 `smoke:voice` 验证，本机默认扬声器/麦克风的权限、Opus
 录音和声学转写另由 `smoke:microphone` 验证一次，Win32 系统级指针输入由
 隔离生产 Electron 验收，26 套模型逐套渲染和首条动作由 `smoke:models`
-验收。下一阶段是真人、多设备/噪声/距离、长时间稳定性、人类手持硬件输入、
-全部动作/expression 视觉以及仍未决定的产品和发布范围。
+验收，全部 motion 规格/expression 的启动/应用状态与单采样帧由
+`smoke:models:full` 验收。下一阶段是真人、多设备/噪声/距离、长时间稳定性、
+人类手持硬件输入、动作完整时长/逐帧画质以及仍未决定的产品和发布范围。
