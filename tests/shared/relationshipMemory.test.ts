@@ -17,6 +17,7 @@ describe('relationship memory', () => {
   it('creates an empty character memory and memory file', () => {
     expect(createEmptyRelationshipMemory()).toEqual({
       completedTurns: 0,
+      completedRequestIds: [],
       likes: [],
       dislikes: [],
       notes: [],

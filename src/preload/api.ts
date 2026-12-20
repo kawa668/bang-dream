@@ -3,7 +3,8 @@ import type { OutfitId } from '../shared/types'
 import type {
   ChatHistoryEntry,
   LLMSettingsSave,
-  LLMSettingsView
+  LLMSettingsView,
+  ModelSwitchResult
 } from '../shared/chat'
 import type { CharacterId } from '../shared/characterProfiles'
 import type { RequestId } from '../shared/requestId'
@@ -34,8 +35,11 @@ const api = {
     ipcRenderer.on('action:play', listener)
     return () => ipcRenderer.removeListener('action:play', listener)
   },
-  reportModel: (id: OutfitId, initial = false): void => {
-    ipcRenderer.send('model:changed', { id, initial })
+  commitModelSwitch: (id: OutfitId): Promise<ModelSwitchResult> => (
+    ipcRenderer.invoke('model:commit', id)
+  ),
+  reportInitialModel: (id: OutfitId): void => {
+    ipcRenderer.send('model:initial', id)
   },
   requestModelSwitch: (id: OutfitId): void => {
     ipcRenderer.send('model:switch-request', id)
@@ -78,6 +82,11 @@ const api = {
     const listener = (_event: Electron.IpcRendererEvent, payload: { requestId: RequestId; message: string; emotion?: string }): void => callback(payload)
     ipcRenderer.on('chat:complete', listener)
     return () => ipcRenderer.removeListener('chat:complete', listener)
+  },
+  onChatCancelled: (callback: (event: { requestId: RequestId; message: string }) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { requestId: RequestId; message: string }): void => callback(payload)
+    ipcRenderer.on('chat:cancelled', listener)
+    return () => ipcRenderer.removeListener('chat:cancelled', listener)
   },
   onChatError: (callback: (event: { requestId: RequestId; message: string }) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: { requestId: RequestId; message: string }): void => callback(payload)

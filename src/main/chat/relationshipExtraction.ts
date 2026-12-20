@@ -1,4 +1,7 @@
-import type { CharacterRelationshipMemory } from '../../shared/relationshipMemory'
+import {
+  COMPLETED_REQUEST_ID_LIMIT,
+  type CharacterRelationshipMemory
+} from '../../shared/relationshipMemory'
 
 export interface RelationshipCandidate {
   preferredName?: string
@@ -90,12 +93,16 @@ export function mergeRelationshipCandidate(
   requestId: string,
   now: number
 ): CharacterRelationshipMemory {
+  if (memory.completedRequestIds.includes(requestId)) return structuredClone(memory)
   const preferredName = isRetainedMemoryValue(candidate.preferredName)
     ? candidate.preferredName
     : memory.preferredName
   return {
     completedTurns: memory.completedTurns + 1,
-    lastCompletedRequestId: requestId,
+    completedRequestIds: [
+      ...memory.completedRequestIds.filter((id) => id !== requestId),
+      requestId
+    ].slice(-COMPLETED_REQUEST_ID_LIMIT),
     ...(preferredName ? { preferredName } : {}),
     likes: mergeList(memory.likes, retainedValues(candidate.likes), 12),
     dislikes: mergeList(memory.dislikes, retainedValues(candidate.dislikes), 12),

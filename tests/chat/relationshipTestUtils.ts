@@ -23,7 +23,7 @@ export class InMemoryRelationshipStore implements RelationshipMemoryStorage {
   async commit(input: RelationshipCommitInput): Promise<boolean> {
     if (input.canCommit && !input.canCommit()) return false
     const previous = this.snapshot(input.characterId)
-    if (previous.lastCompletedRequestId === input.requestId) return false
+    if (previous.completedRequestIds.includes(input.requestId)) return false
     const next = mergeRelationshipCandidate(
       previous, input.candidate, input.requestId, Date.now()
     )

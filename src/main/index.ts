@@ -9,7 +9,7 @@ import { OpenAICompatibleProvider } from './chat/llmProvider'
 import { RelationshipMemoryStore } from './chat/relationshipMemoryStore'
 import { ConfigService } from './config'
 import { ElectronSecretStore } from './electronSecretStore'
-import type { AppConfig } from '../shared/chat'
+import { profileForCharacter } from '../shared/characterProfiles'
 import type { SttStateMessage, VoiceStateMessage } from '../shared/voice'
 import { detectEmotion } from '../shared/emotion'
 import { GPTSoVITSProvider } from './voice/gptSoVITSProvider'
@@ -27,10 +27,18 @@ import {
   shouldInterceptCursor,
   type WindowInteractionState
 } from './windowInteraction'
-import { isTrustedRendererUrl } from './security/trustedRenderer'
+import {
+  isTrustedRendererUrl,
+  resolveDevRendererUrl
+} from './security/trustedRenderer'
+import {
+  audioPermissionCheckUrl,
+  audioPermissionRequestUrl
+} from './security/rendererPermissions'
 import { RendererStatusQueue } from './rendererStatusQueue'
 import { createOutputWindow as createOutputWindowInstance } from './outputWindow'
 import { registerIpcHandlers } from './ipcHandlers'
+import { runStartupTask } from './startupFailure'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['F1', 'casual'],
@@ -49,7 +57,6 @@ const interactionState: WindowInteractionState = {
 }
 let chatSessionController: ChatSessionController | null = null
 let configService: ConfigService | null = null
-let appConfig: AppConfig | null = null
 let voiceManager: TTSManager | null = null
 let sttManager: STTManager | null = null
 let audioPlayer: AudioPlayer | null = null
@@ -59,6 +66,10 @@ let quitting = false
 const rendererEntryUrl = pathToFileURL(
   join(__dirname, '../renderer/index.html')
 ).href
+const rendererDevUrl = resolveDevRendererUrl(
+  app.isPackaged,
+  process.env['ELECTRON_RENDERER_URL']
+)
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasSingleInstanceLock) {
@@ -81,7 +92,7 @@ function isTrustedOutput(contents: Electron.WebContents): boolean {
     && isTrustedRendererUrl(
       contents.getURL(),
       rendererEntryUrl,
-      process.env['ELECTRON_RENDERER_URL']
+      rendererDevUrl
     )
   )
 }
@@ -104,10 +115,9 @@ function resetOutputInteractionState(win: BrowserWindow | null = outputWindow): 
 }
 
 function createOutputWindow(): BrowserWindow {
-  const devRendererUrl = process.env['ELECTRON_RENDERER_URL']
   const win = createOutputWindowInstance({
     rendererEntryUrl,
-    devRendererUrl,
+    devRendererUrl: rendererDevUrl,
     isQuitting: () => quitting,
     onInteractionReset: resetOutputInteractionState,
     onClosed: (closed) => {
@@ -132,6 +142,7 @@ function broadcastChatEvent(event: ChatEvent): void {
   if (event.type === 'delta') sendToOutput('chat:delta', event)
   if (event.type === 'complete') sendToOutput('chat:complete', event)
   if (event.type === 'error') sendToOutput('chat:error', event)
+  if (event.type === 'cancelled') sendToOutput('chat:cancelled', event)
 }
 
 function handleChatEvent(event: ChatEvent): void {
@@ -139,7 +150,8 @@ function handleChatEvent(event: ChatEvent): void {
     void memoryStore?.append({
       role: 'user',
       content: event.text,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      turnId: event.requestId
     }).catch(writeErrorLog)
     sendToOutput('chat:start', event)
     return
@@ -151,7 +163,8 @@ function handleChatEvent(event: ChatEvent): void {
     void memoryStore?.append({
       role: 'assistant',
       content: event.message,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      turnId: event.requestId
     }).catch(writeErrorLog)
     void voiceManager?.speak(event.message, event.requestId)
   } else {
@@ -160,24 +173,27 @@ function handleChatEvent(event: ChatEvent): void {
 }
 
 function setupVoiceSystem(): void {
-  if (!configService || !appConfig) return
+  if (!configService) return
+  const voiceConfig = configService.getCurrent().voice
   const sink = new ElectronAudioSink(() => outputWindow)
   audioSink = sink
   const player = new AudioPlayer(sink)
   audioPlayer = player
   voiceManager = new TTSManager({
-    voiceConfig: appConfig.voice,
+    voiceConfig,
     catalog: buildVoiceCatalog({
-      gptSovitsDir: appConfig.voice.gptSovitsDir,
-      trainingAudioDir: appConfig.voice.trainingAudioDir
+      gptSovitsDir: voiceConfig.gptSovitsDir,
+      trainingAudioDir: voiceConfig.trainingAudioDir
     }),
-    provider: new GPTSoVITSProvider({ endpoint: appConfig.voice.ttsEndpoint }),
+    provider: new GPTSoVITSProvider({ endpoint: voiceConfig.ttsEndpoint }),
     launcher: new ElectronVoiceProcessLauncher(),
     persist: (changes) => {
-      if (!configService || !appConfig) return
-      appConfig = configService.applyVoiceConfig(appConfig, changes)
-      chatSessionController?.updateVoiceSettings(changes)
-      void configService.save(appConfig).catch(writeErrorLog)
+      const controller = chatSessionController
+      if (!controller) return
+      void controller.updateVoiceSettings(changes).catch((error) => {
+        writeErrorLog(error)
+        queueOutputStatus('语音设置保存失败，本次变更可能无法保留')
+      })
     },
     onState: (message: VoiceStateMessage) => {
       sendToOutput('voice:state', message)
@@ -188,27 +204,25 @@ function setupVoiceSystem(): void {
 }
 
 function setupSttSystem(): void {
-  if (!appConfig) return
+  if (!configService) return
+  const voiceConfig = configService.getCurrent().voice
   sttManager = new STTManager({
-    endpoint: appConfig.voice.sttEndpoint,
-    gptSovitsDir: appConfig.voice.gptSovitsDir,
-    model: appConfig.voice.whisperModel,
-    precision: appConfig.voice.sttPrecision,
-    timeoutMs: appConfig.voice.sttTimeoutMs,
-    transcriptionTimeoutMs: appConfig.voice.sttTranscriptionTimeoutMs,
+    endpoint: voiceConfig.sttEndpoint,
+    gptSovitsDir: voiceConfig.gptSovitsDir,
+    model: voiceConfig.whisperModel,
+    precision: voiceConfig.sttPrecision,
+    timeoutMs: voiceConfig.sttTimeoutMs,
+    transcriptionTimeoutMs: voiceConfig.sttTranscriptionTimeoutMs,
     scriptPath: join(app.getAppPath(), 'scripts', 'asr_api.py'),
     launcher: new ElectronSttProcessLauncher(),
-    provider: new FasterWhisperProvider({ endpoint: appConfig.voice.sttEndpoint }),
+    provider: new FasterWhisperProvider({ endpoint: voiceConfig.sttEndpoint }),
     onState: (message: SttStateMessage) => {
       sendToOutput('stt:state', message)
-    },
-    onResult: (requestId, text) => {
-      sendToOutput('stt:result', { requestId, text })
     }
   })
 }
 
-if (hasSingleInstanceLock) app.whenReady().then(async () => {
+async function startApplication(): Promise<void> {
   const service = new ConfigService(
     join(app.getPath('userData'), 'config.json'),
     new ElectronSecretStore(),
@@ -220,34 +234,36 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
   )
   configService = service
   const loadedConfig = await service.load()
-  appConfig = loadedConfig
   session.defaultSession.setPermissionRequestHandler(
     (contents, permission, callback, details) => {
+      const requestUrl = permission === 'media'
+        ? audioPermissionRequestUrl(details)
+        : null
       callback(
-        permission === 'media'
-        && details.isMainFrame
+        requestUrl !== null
         && isTrustedOutput(contents)
         && isTrustedRendererUrl(
-          details.requestingUrl,
+          requestUrl,
           rendererEntryUrl,
-          process.env['ELECTRON_RENDERER_URL']
+          rendererDevUrl
         )
       )
     }
   )
   session.defaultSession.setPermissionCheckHandler(
-    (contents, permission, _requestingOrigin, details) => (
-      permission === 'media'
-      && details.isMainFrame
-      && contents !== null
-      && Boolean(details.requestingUrl)
-      && isTrustedOutput(contents)
-      && isTrustedRendererUrl(
-        details.requestingUrl!,
-        rendererEntryUrl,
-        process.env['ELECTRON_RENDERER_URL']
-      )
-    )
+    (contents, permission, _requestingOrigin, details) => {
+      const requestUrl = permission === 'media'
+        ? audioPermissionCheckUrl(details)
+        : null
+      return requestUrl !== null
+        && contents !== null
+        && isTrustedOutput(contents)
+        && isTrustedRendererUrl(
+          requestUrl,
+          rendererEntryUrl,
+          rendererDevUrl
+        )
+    }
   )
   setupVoiceSystem()
   setupSttSystem()
@@ -255,8 +271,12 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
   const store = new JSONMemoryStore(
     join(app.getPath('userData'), 'memory.json'),
     {
+      characterId: loadedConfig.currentCharacter,
       onRecovery: () => {
         queueOutputStatus('聊天历史文件损坏，已备份原文件并恢复为空历史')
+      },
+      onCharacterMismatch: () => {
+        queueOutputStatus('聊天历史属于其他角色，已隔离并恢复为空历史')
       }
     }
   )
@@ -266,6 +286,12 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     {
       onRecovery: () => {
         queueOutputStatus('角色关系记忆损坏，已备份原文件并恢复为空记录')
+      },
+      onRecordRecovery: (characterIds) => {
+        const names = characterIds
+          .map((characterId) => profileForCharacter(characterId).name)
+          .join('、')
+        queueOutputStatus(`角色关系记忆损坏（${names}），已备份原文件并重置对应角色`)
       }
     }
   )
@@ -273,11 +299,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
   chatSessionController = new ChatSessionController({
     config: loadedConfig,
     applyCharacter: (config, characterId) => service.applyCharacter(config, characterId),
+    applyModel: (config, modelId) => service.applyModel(config, modelId),
     applyVoiceConfig: (config, changes) => service.applyVoiceConfig(config, changes),
-    persist: async (config) => {
-      await service.save(config)
-      appConfig = config
-    },
+    persist: (update) => service.commit(update),
     createProvider: (config) => new OpenAICompatibleProvider({
       baseUrl: config.llm.baseUrl,
       apiKey: service.getApiKey(config),
@@ -291,7 +315,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       audioPlayer?.stopAll()
     },
     applyVoice: (voiceId) => voiceManager?.setVoice(voiceId),
-    clearMemory: () => store.clear(),
+    clearMemory: (characterId) => store.clear(characterId),
     onChatEvent: handleChatEvent,
     onClear: (requestId) => {
       sendToOutput('chat:clear', { requestId })
@@ -311,9 +335,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       queueOutputStatus('角色关系记忆保存失败，本次记录可能无法保留')
     }
   })
-  const past = await store.load()
-  if (past.length > 0) {
-    chatSessionController.restore(past.map(({ role, content }) => ({ role, content })))
+  const pastTurns = await store.loadTurns()
+  if (pastTurns.length > 0) {
+    chatSessionController.restore(pastTurns)
   }
 
   registerIpcHandlers(ipcMain, {
@@ -327,7 +351,6 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     getAudioSink: () => audioSink,
     getMemoryStore: () => memoryStore,
     getConfigService: () => configService,
-    getAppConfig: () => appConfig,
     writeErrorLog
   })
 
@@ -363,7 +386,24 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       createOutputWindow()
     }
   })
-})
+}
+
+if (hasSingleInstanceLock) {
+  void runStartupTask(
+    () => app.whenReady().then(startApplication),
+    {
+      report: (error) => {
+        writeErrorLog(error)
+        console.error('startup failed', error)
+      },
+      showFailure: (error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        dialog.showErrorBox('Live2D 启动失败', `应用初始化失败，将退出。\n${message}`)
+      },
+      exit: () => app.exit(1)
+    }
+  )
+}
 
 app.on('before-quit', (event) => {
   if ((!voiceManager && !sttManager) || quitting) return

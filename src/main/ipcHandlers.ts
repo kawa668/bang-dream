@@ -1,5 +1,4 @@
-import type { IpcMain, WebContents } from 'electron'
-import { handleModelReport } from './chat/modelChangeRouter'
+import type { IpcMain, WebContents, WebFrameMain } from 'electron'
 import type { ChatSessionController } from './chat/chatSessionController'
 import type { ConfigService } from './config'
 import { validateLLMSettingsSave } from './configValidation'
@@ -8,17 +7,38 @@ import type { STTManager } from './voice/sttManager'
 import type { TTSManager } from './voice/ttsManager'
 import type { ElectronAudioSink } from './voice/electronAudioSink'
 import type { WindowInteractionState } from './windowInteraction'
+import { commitModelSwitch, trackInitialModel } from './chat/modelChangeRouter'
 import {
   selectRecentChatHistory,
-  type AppConfig
+  type ModelSwitchResult
 } from '../shared/chat'
-import type { VoiceId } from '../shared/voice'
-import { isVoiceId } from '../shared/voice'
+import type { OutfitId } from '../shared/types'
+import {
+  isBoundedIpcString,
+  MAX_IPC_STATUS_LENGTH,
+  parseChatSendPayload,
+  parseIpcAction,
+  parseIpcModelId,
+  parseIpcRect,
+  parseIpcRequestId,
+  parsePlaybackEndedPayload,
+  parsePlaybackErrorPayload,
+  parseRequestIdPayload,
+  parseTranscriptionPayload,
+  parseVoiceSelectionPayload,
+  parseVoiceTogglePayload
+} from './security/ipcValidation'
 
 type IpcRegistrar = Pick<IpcMain, 'on' | 'handle'>
 type ChatSessionIpc = Pick<
   ChatSessionController,
-  'send' | 'clear' | 'switchToVoice' | 'switchToModel' | 'updateConfig'
+  | 'send'
+  | 'clear'
+  | 'switchToVoice'
+  | 'switchToModel'
+  | 'updateConfig'
+  | 'captureSpeechEpoch'
+  | 'isSpeechEpochCurrent'
 >
 type VoiceManagerIpc = Pick<
   TTSManager,
@@ -41,148 +61,222 @@ export interface IpcHandlerContext {
   getSttManager(): SttManagerIpc | null
   getAudioSink(): AudioSinkIpc | null
   getMemoryStore(): MemoryStoreIpc | null
-  getConfigService(): Pick<ConfigService, 'applySave' | 'toView'> | null
-  getAppConfig(): AppConfig | null
+  getConfigService(): Pick<
+    ConfigService,
+    'applySave' | 'getCurrent' | 'toView'
+  > | null
   writeErrorLog(error: unknown): void
+}
+
+function isTrustedIpcEvent(
+  event: { sender: WebContents; senderFrame: WebFrameMain | null },
+  context: IpcHandlerContext
+): boolean {
+  if (!context.isTrustedOutput(event.sender)) return false
+  const frame = event.senderFrame
+  const mainFrame = event.sender.mainFrame
+  if (!frame || !mainFrame) return false
+  if (frame === mainFrame) return true
+  return Number.isInteger(frame.processId)
+    && Number.isInteger(frame.routingId)
+    && frame.processId === mainFrame.processId
+    && frame.routingId === mainFrame.routingId
+}
+
+function assertTrustedIpcEvent(
+  event: { sender: WebContents; senderFrame: WebFrameMain | null },
+  context: IpcHandlerContext
+): void {
+  if (!isTrustedIpcEvent(event, context)) {
+    throw new Error('不可信 IPC 来源')
+  }
 }
 
 export function registerIpcHandlers(
   ipc: IpcRegistrar,
   context: IpcHandlerContext
 ): void {
-  ipc.on('status', (_event, status: string) => {
+  ipc.on('status', (event, status: unknown) => {
+    if (
+      !isTrustedIpcEvent(event, context)
+      || !isBoundedIpcString(status, MAX_IPC_STATUS_LENGTH)
+    ) {
+      return
+    }
     context.sendToOutput('app:status', status)
   })
 
   ipc.on('renderer:ready', (event, initialStatus: unknown) => {
-    if (!context.isTrustedOutput(event.sender) || typeof initialStatus !== 'string') return
+    if (
+      !isTrustedIpcEvent(event, context)
+      || !isBoundedIpcString(initialStatus, MAX_IPC_STATUS_LENGTH)
+    ) {
+      return
+    }
     context.markRendererReady(initialStatus)
   })
 
-  ipc.on('action:play', (_event, action: string) => {
-    context.sendToOutput('action:play', action)
+  ipc.on('action:play', (event, action: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const parsed = parseIpcAction(action)
+    if (!parsed) return
+    context.sendToOutput('action:play', parsed)
   })
 
-  ipc.on('model:changed', (_event, payload: { id?: string; initial?: boolean }) => {
-    if (!payload || typeof payload.id !== 'string') return
+  ipc.on('model:initial', (event, id: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const modelId = parseIpcModelId(id)
+    if (!modelId) return
+    trackInitialModel(modelId as OutfitId, context.getVoiceManager())
+  })
+
+  ipc.on('model:switch-request', (event, id: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const modelId = parseIpcModelId(id)
+    if (!modelId) return
+    context.sendToOutput('model:switch', modelId)
+  })
+
+  ipc.handle('model:commit', async (event, id: unknown): Promise<ModelSwitchResult> => {
+    assertTrustedIpcEvent(event, context)
+    const modelId = parseIpcModelId(id)
+    if (!modelId) throw new Error('模型 ID 无效')
     const controller = context.getChatSessionController()
-    if (!controller) return
-    void handleModelReport(
-      { id: payload.id, initial: payload.initial },
+    const configService = context.getConfigService()
+    if (!controller || !configService) throw new Error('聊天会话尚未就绪')
+
+    return commitModelSwitch(
+      modelId as OutfitId,
       controller,
-      { trackModel: (id) => context.getVoiceManager()?.trackModel(id) }
-    ).catch(context.writeErrorLog)
+      configService,
+      context.getVoiceManager()
+    )
   })
 
-  ipc.on('model:switch-request', (_event, id: string) => {
-    context.sendToOutput('model:switch', id)
+  ipc.on('model:bounds', (event, bounds: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const rect = parseIpcRect(bounds)
+    if (!rect) return
+    context.interactionState.modelBounds = rect
   })
 
-  ipc.on('model:bounds', (_event, bounds: { x: number; y: number; width: number; height: number }) => {
-    context.interactionState.modelBounds = bounds
+  ipc.on('panel:bounds', (event, bounds: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    if (bounds === null) {
+      context.interactionState.panelBounds = null
+      return
+    }
+    const rect = parseIpcRect(bounds)
+    if (rect) context.interactionState.panelBounds = rect
   })
 
-  ipc.on('panel:bounds', (_event, bounds: {
-    x: number
-    y: number
-    width: number
-    height: number
-  } | null) => {
-    context.interactionState.panelBounds = bounds
+  ipc.on('panel:interaction', (event, active: unknown) => {
+    if (!isTrustedIpcEvent(event, context) || typeof active !== 'boolean') return
+    context.interactionState.panelInteracting = active
   })
 
-  ipc.on('panel:interaction', (_event, active: boolean) => {
-    context.interactionState.panelInteracting = Boolean(active)
-  })
-
-  ipc.on('drag-state', (_event, dragging: boolean) => {
+  ipc.on('drag-state', (event, dragging: unknown) => {
+    if (!isTrustedIpcEvent(event, context) || typeof dragging !== 'boolean') return
     context.interactionState.dragging = dragging
   })
 
-  ipc.on('chat:send', (_event, payload: { requestId: string; text: string }) => {
-    if (!payload?.requestId || typeof payload.text !== 'string') return
+  ipc.on('chat:send', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseChatSendPayload(rawPayload)
+    if (!payload) return
     void context.getChatSessionController()?.send(payload.requestId, payload.text)
   })
 
-  ipc.on('chat:clear', (_event, payload: { requestId: string }) => {
-    if (!payload?.requestId) return
+  ipc.on('chat:clear', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseRequestIdPayload(rawPayload)
+    if (!payload) return
     void context.getChatSessionController()?.clear(payload.requestId)
   })
 
-  ipc.handle('chat:history', async () => {
+  ipc.handle('chat:history', async (event) => {
+    assertTrustedIpcEvent(event, context)
     const entries = (await context.getMemoryStore()?.load()) ?? []
-    return selectRecentChatHistory(entries, context.getAppConfig()?.llm.maxHistory ?? 0)
+    const configService = context.getConfigService()
+    const maxHistory = configService ? configService.getCurrent().llm.maxHistory : 0
+    return selectRecentChatHistory(entries, maxHistory)
   })
 
-  ipc.handle('voice:get', (_event, requestId: string) => (
-    context.getVoiceManager()?.stateMessage(requestId) ?? null
-  ))
-
-  ipc.on('stt:transcribe', (_event, payload: {
-    requestId: string
-    audio: Uint8Array
-  }) => {
-    if (!payload?.requestId) return
-    void context.getSttManager()?.transcribe(payload.audio, payload.requestId)
+  ipc.handle('voice:get', (event, rawRequestId: unknown) => {
+    assertTrustedIpcEvent(event, context)
+    const requestId = parseIpcRequestId(rawRequestId)
+    if (!requestId) return null
+    return context.getVoiceManager()?.stateMessage(requestId) ?? null
   })
 
-  ipc.on('voice:set-enabled', (_event, payload: {
-    requestId: string
-    enabled: boolean
-  }) => {
-    if (!payload?.requestId) return
-    void context.getVoiceManager()?.setEnabled(Boolean(payload.enabled), payload.requestId)
+  ipc.on('stt:transcribe', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseTranscriptionPayload(rawPayload)
+    if (!payload) return
+    const manager = context.getSttManager()
+    const controller = context.getChatSessionController()
+    if (!manager || !controller) return
+    const speechEpoch = controller.captureSpeechEpoch()
+    void manager.transcribe(payload.audio, payload.requestId).then((text) => {
+      if (!text || !controller.isSpeechEpochCurrent(speechEpoch)) return
+      context.sendToOutput('stt:result', { requestId: payload.requestId, text })
+    }).catch(context.writeErrorLog)
   })
 
-  ipc.on('voice:set-voice', (_event, payload: {
-    requestId: string
-    voiceId: VoiceId
-  }) => {
-    if (!payload?.requestId || !isVoiceId(payload.voiceId)) return
+  ipc.on('voice:set-enabled', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseVoiceTogglePayload(rawPayload)
+    if (!payload) return
+    void context.getVoiceManager()?.setEnabled(payload.enabled, payload.requestId)
+  })
+
+  ipc.on('voice:set-voice', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseVoiceSelectionPayload(rawPayload)
+    if (!payload) return
     void context.getChatSessionController()?.switchToVoice(
       payload.voiceId,
       payload.requestId
     )
   })
 
-  ipc.on('voice:set-conversation', (_event, payload: {
-    requestId: string
-    enabled: boolean
-  }) => {
-    if (!payload?.requestId) return
-    context.getVoiceManager()?.setVoiceConversation(Boolean(payload.enabled))
+  ipc.on('voice:set-conversation', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parseVoiceTogglePayload(rawPayload)
+    if (!payload) return
+    context.getVoiceManager()?.setVoiceConversation(payload.enabled)
   })
 
-  ipc.on('voice:playback-ended', (_event, payload: {
-    requestId: string
-    playbackId: string
-  }) => {
+  ipc.on('voice:playback-ended', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parsePlaybackEndedPayload(rawPayload)
+    if (!payload) return
     context.getAudioSink()?.handlePlaybackEnded(payload.playbackId)
   })
 
-  ipc.on('voice:playback-error', (_event, payload: {
-    requestId: string
-    playbackId: string
-    message: string
-  }) => {
+  ipc.on('voice:playback-error', (event, rawPayload: unknown) => {
+    if (!isTrustedIpcEvent(event, context)) return
+    const payload = parsePlaybackErrorPayload(rawPayload)
+    if (!payload) return
     context.getAudioSink()?.handlePlaybackError(payload.playbackId, payload.message)
   })
 
-  ipc.handle('config:get', () => {
+  ipc.handle('config:get', (event) => {
+    assertTrustedIpcEvent(event, context)
     const configService = context.getConfigService()
-    const config = context.getAppConfig()
-    if (!configService || !config) return null
-    return configService.toView(config)
+    if (!configService) return null
+    return configService.toView(configService.getCurrent())
   })
 
-  ipc.handle('config:save', async (_event, save: unknown) => {
+  ipc.handle('config:save', async (event, save: unknown) => {
+    assertTrustedIpcEvent(event, context)
     const configService = context.getConfigService()
-    const config = context.getAppConfig()
-    if (!configService || !config) return null
+    const controller = context.getChatSessionController()
+    if (!configService || !controller) return null
     const validated = validateLLMSettingsSave(save)
-    const nextConfig = configService.applySave(config, validated)
-    await context.getChatSessionController()?.updateConfig(nextConfig)
-    const currentConfig = context.getAppConfig()
-    return currentConfig ? configService.toView(currentConfig) : null
+    const committed = await controller.updateConfig(
+      (current) => configService.applySave(current, validated)
+    )
+    return configService.toView(committed)
   })
 }

@@ -27,6 +27,9 @@ describe('characterProfiles', () => {
     expect(characterForVoice('墨提斯')).toBe('mortis')
     expect(characterForModel('037_casual')).toBe('anon')
     expect(characterForModel('341_casual')).toBe('sakiko-white')
+    expect(characterForModel('341_casual', 'sakiko-black')).toBe('sakiko-black')
+    expect(characterForModel('341_school_winter', 'mortis')).toBe('mortis')
+    expect(characterForModel('037_casual', 'mortis')).toBe('anon')
     expect(characterForModel('casual')).toBe('mutsumi')
   })
 

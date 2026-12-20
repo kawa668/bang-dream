@@ -2,7 +2,8 @@ import type { OutfitId } from '../../shared/types'
 import type {
   ChatHistoryEntry,
   LLMSettingsSave,
-  LLMSettingsView
+  LLMSettingsView,
+  ModelSwitchResult
 } from '../../shared/chat'
 import type { CharacterId } from '../../shared/characterProfiles'
 import type { RequestId } from '../../shared/requestId'
@@ -17,7 +18,8 @@ declare global {
       onStatus: (callback: (status: string) => void) => () => void
       playAction: (action: string) => void
       onActionPlay: (callback: (action: string) => void) => () => void
-      reportModel: (id: OutfitId, initial?: boolean) => void
+      commitModelSwitch: (id: OutfitId) => Promise<ModelSwitchResult>
+      reportInitialModel: (id: OutfitId) => void
       requestModelSwitch: (id: OutfitId) => void
       reportModelBounds: (bounds: { x: number; y: number; width: number; height: number }) => void
       reportPanelBounds: (bounds: {
@@ -34,6 +36,7 @@ declare global {
       onChatStart: (callback: (event: { requestId: RequestId; text: string }) => void) => () => void
       onChatDelta: (callback: (event: { requestId: RequestId; delta: string }) => void) => () => void
       onChatComplete: (callback: (event: { requestId: RequestId; message: string; emotion?: string }) => void) => () => void
+      onChatCancelled: (callback: (event: { requestId: RequestId; message: string }) => void) => () => void
       onChatError: (callback: (event: { requestId: RequestId; message: string }) => void) => () => void
       onChatClear: (callback: (event: { requestId: RequestId }) => void) => () => void
       onCharacterChanged: (callback: (character: { id: CharacterId; name: string }) => void) => () => void

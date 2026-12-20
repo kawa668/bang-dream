@@ -31,6 +31,7 @@ export class ChatPanel {
   private pointerHeld = false
   private recordingStartPending = false
   private sttBusy = false
+  private pendingVoiceText: string | null = null
   private destroyed = false
   private readonly onWindowBlur = (): void => this.stopRecording()
 
@@ -55,6 +56,7 @@ export class ChatPanel {
     this.require<HTMLElement>('#chat-messages').innerHTML = ''
     this.assistantBubbles.clear()
     this.activeRequestId = null
+    this.pendingVoiceText = null
     this.setChatStatus('')
     this.updateSendingState()
     this.updateEmptyState()
@@ -96,6 +98,7 @@ export class ChatPanel {
     } finally {
       this.historyLoaded = true
       this.updateSendingState()
+      this.flushPendingVoiceText()
     }
   }
 
@@ -186,6 +189,9 @@ export class ChatPanel {
       window.api.onChatComplete((event) => {
         void this.historyReady.then(() => this.handleChatComplete(event))
       }),
+      window.api.onChatCancelled((event) => {
+        void this.historyReady.then(() => this.handleChatCancelled(event))
+      }),
       window.api.onChatError((event) => {
         void this.historyReady.then(() => this.handleChatError(event))
       }),
@@ -209,7 +215,8 @@ export class ChatPanel {
       const input = this.require<HTMLInputElement>('#chat-input')
       if (this.options.isVoiceConversationEnabled()) {
         input.value = ''
-        void this.historyReady.then(() => this.sendText(event.text))
+        this.pendingVoiceText = event.text
+        void this.historyReady.then(() => this.flushPendingVoiceText())
       } else {
         input.value = event.text
         input.focus()
@@ -229,6 +236,7 @@ export class ChatPanel {
   private sendText(text: string): void {
     const content = text.trim()
     if (!content) return
+    this.pendingVoiceText = null
     const requestId = createRequestId('chat')
     this.activeRequestId = requestId
     this.updateSendingState()
@@ -262,6 +270,23 @@ export class ChatPanel {
       this.activeRequestId = null
       this.setChatStatus('')
       this.updateSendingState()
+      this.flushPendingVoiceText()
+    }
+  }
+
+  private handleChatCancelled(event: { requestId: string; message: string }): void {
+    const content = this.assistantBubbles.get(event.requestId)
+    if (content) {
+      content.textContent += `\n[${event.message}]`
+      this.assistantBubbles.delete(event.requestId)
+    } else {
+      this.appendMessage('system', event.message)
+    }
+    this.pendingVoiceText = null
+    if (this.activeRequestId === event.requestId) {
+      this.activeRequestId = null
+      this.setChatStatus('')
+      this.updateSendingState()
     }
   }
 
@@ -277,7 +302,28 @@ export class ChatPanel {
       this.activeRequestId = null
       this.setChatStatus('')
       this.updateSendingState()
+      this.flushPendingVoiceText()
     }
+  }
+
+  private flushPendingVoiceText(): void {
+    if (
+      !this.pendingVoiceText
+      || this.destroyed
+      || !this.historyLoaded
+      || this.activeRequestId
+    ) {
+      return
+    }
+    const text = this.pendingVoiceText
+    this.pendingVoiceText = null
+    if (this.options.isVoiceConversationEnabled()) {
+      this.sendText(text)
+      return
+    }
+    const input = this.require<HTMLInputElement>('#chat-input')
+    input.value = text
+    if (!input.disabled) input.focus()
   }
 
   private updateSendingState(): void {

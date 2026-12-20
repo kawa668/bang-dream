@@ -1,5 +1,9 @@
 import type { LLMSettingsSave, LLMSettingsView } from '../../shared/chat'
 
+interface SettingsPanelOptions {
+  onCharacterNameChange(name: string): void
+}
+
 export class SettingsPanel {
   private readonly baseUrl: HTMLInputElement
   private readonly apiKey: HTMLInputElement
@@ -9,12 +13,17 @@ export class SettingsPanel {
   private readonly timeout: HTMLInputElement
   private readonly maxHistory: HTMLInputElement
   private readonly status: HTMLParagraphElement
+  private characterRevision = 0
+  private hasApiKey = false
 
-  constructor(private readonly root: HTMLElement) {
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly options: SettingsPanelOptions
+  ) {
     this.root.innerHTML = `
       <section class="panel-card settings-form">
         <label class="field"><span>Base URL</span><input id="llm-base-url" type="url" /></label>
-        <label class="field"><span>API Key</span><input id="llm-api-key" type="password" placeholder="留空表示不修改" /></label>
+        <label class="field"><span>API Key</span><input id="llm-api-key" type="password" placeholder="留空保留当前地址的密钥" /></label>
         <label class="field"><span>模型</span><input id="llm-model" type="text" /></label>
         <div class="field"><span>当前角色</span><p id="llm-current-character" class="status"></p></div>
         <label class="field"><span>Temperature</span><input id="llm-temperature" type="number" min="0" max="2" step="0.1" /></label>
@@ -38,27 +47,34 @@ export class SettingsPanel {
   }
 
   setCharacterName(name: string): void {
+    this.characterRevision += 1
     this.character.textContent = `当前角色：${name}`
+    this.options.onCharacterNameChange(name)
   }
 
   private async load(): Promise<void> {
+    const characterRevision = this.characterRevision
     try {
       const view = await window.api.getConfig()
       if (!view) return
-      this.applyView(view)
+      this.applyView(view, characterRevision === this.characterRevision)
     } catch (error) {
       this.status.textContent = error instanceof Error ? error.message : String(error)
     }
   }
 
-  private applyView(view: LLMSettingsView): void {
+  private applyView(view: LLMSettingsView, updateCharacter = true): void {
     this.baseUrl.value = view.baseUrl
     this.model.value = view.model
     this.temperature.value = String(view.temperature)
     this.timeout.value = String(view.timeoutMs)
     this.maxHistory.value = String(view.maxHistory)
     this.apiKey.value = ''
-    this.character.textContent = `当前角色：${view.characterName}`
+    this.hasApiKey = view.hasApiKey
+    if (updateCharacter) {
+      this.character.textContent = `当前角色：${view.characterName}`
+      this.options.onCharacterNameChange(view.characterName)
+    }
     this.status.textContent = view.apiKeyError
       ?? (view.hasApiKey ? 'API Key 已保存' : '尚未保存 API Key')
   }
@@ -76,11 +92,18 @@ export class SettingsPanel {
       this.status.textContent = '请填写 Base URL 和模型名'
       return
     }
+    const hadApiKey = this.hasApiKey
     try {
       const view = await window.api.saveConfig(settings)
       this.apiKey.value = ''
       if (view) this.applyView(view)
-      this.status.textContent = '设置已保存'
+      if (view?.apiKeyError) {
+        this.status.textContent = `设置已保存；${view.apiKeyError}`
+      } else if (view && hadApiKey && !view.hasApiKey) {
+        this.status.textContent = '设置已保存；Base URL 已变更，请重新输入 API Key'
+      } else {
+        this.status.textContent = '设置已保存'
+      }
     } catch (error) {
       this.status.textContent = error instanceof Error ? error.message : String(error)
     }

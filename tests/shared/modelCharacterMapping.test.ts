@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { characterFamilyForModel } from '../../src/shared/characterProfiles'
+import { characterFamilyForModel } from '../../src/shared/characterFamilies'
 
 describe('characterFamilyForModel', () => {
   it('maps model prefixes to character families', () => {

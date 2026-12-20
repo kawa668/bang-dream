@@ -1,11 +1,11 @@
 import type { OutfitId } from '../../shared/types'
+import type { ModelSwitchResult } from '../../shared/chat'
 import { pickExpressionAction } from '../../shared/emotion'
 import type { Emotion } from '../../shared/emotion'
 import { Live2DRenderer } from './live2d'
 import { ModelManager } from './modelManager'
-import { loadModelPreference, saveModelPreference } from './modelPreference'
+import { clearLegacyModelPreference } from './modelPreference'
 import { modelShortcutIndex } from './keyboardShortcuts'
-import { getPanelSizeStorage } from './panelSize'
 import { ControlPanel } from './controlPanel'
 import { ChatPanel } from './chatPanel'
 import { VoicePanel } from './voicePanel'
@@ -18,12 +18,17 @@ let manualActionUntil = 0
 let currentVoiceUrl: string | null = null
 
 async function main(): Promise<void> {
+  clearLegacyModelPreference()
   const canvas = document.querySelector<HTMLCanvasElement>('#live2d-canvas')
   if (!canvas) throw new Error('canvas not found')
 
   const renderer = new Live2DRenderer(canvas)
   const modelManager = new ModelManager(renderer)
-  await modelManager.init(loadModelPreference())
+  const initialConfig = await window.api.getConfig()
+  const modelInit = await modelManager.init(initialConfig?.currentModel ?? null, {
+    characterId: initialConfig?.characterId ?? null,
+    commit: (id) => window.api.commitModelSwitch(id)
+  })
 
   const panelRoot = document.querySelector<HTMLElement>('#control-panel')
   const chatRoot = document.querySelector<HTMLElement>('#panel-chat')
@@ -50,7 +55,9 @@ async function main(): Promise<void> {
     isVoiceConversationEnabled: () => voicePanel.getConversationEnabled()
   })
   const chat = chatPanel
-  const settingsPanel = new SettingsPanel(settingsRoot)
+  const settingsPanel = new SettingsPanel(settingsRoot, {
+    onCharacterNameChange: (name) => panel.setCharacterName(name)
+  })
   const characterPanel = new CharacterPanel(characterRoot)
 
   canvas.addEventListener('contextmenu', (event) => {
@@ -69,15 +76,26 @@ async function main(): Promise<void> {
   }, 15000)
 
   const localShortcutIds: OutfitId[] = ['casual', 'event', 'school_summer', 'school_winter']
+  const applyModelUi = (id: OutfitId): void => {
+    panel.setModelLabel(id)
+    chat.setCurrentModel(id)
+    void characterPanel.setCurrentModel(id).catch((error) => console.error(error))
+  }
   const switchModel = (id: OutfitId): void => {
-    void modelManager.switchModel(id)
-      .then(async (applied) => {
-        if (!applied) return
-        saveModelPreference(getPanelSizeStorage(), id)
-        window.api.reportModel(id, false)
-        panel.setModelLabel(id)
-        chat.setCurrentModel(id)
-        await characterPanel.setCurrentModel(id)
+    void modelManager.switchModel(id, (requestedId) => (
+      window.api.commitModelSwitch(requestedId)
+    ))
+      .then((outcome) => {
+        if (outcome.status === 'committed') {
+          applyModelUi(outcome.value.model)
+          return
+        }
+        if (outcome.status === 'failed' && outcome.isLatest) {
+          const message = outcome.error instanceof Error
+            ? outcome.error.message
+            : String(outcome.error)
+          window.api.reportStatus(`模型切换失败，已保留原模型：${message}`)
+        }
       })
       .catch((error) => console.error(error))
   }
@@ -110,7 +128,6 @@ async function main(): Promise<void> {
   })
 
   window.api.onCharacterChanged((character) => {
-    panel.setCharacterName(character.name)
     settingsPanel.setCharacterName(character.name)
   })
 
@@ -151,14 +168,18 @@ async function main(): Promise<void> {
   }
 
   const initialModel = modelManager.getCurrent() ?? 'casual'
-  saveModelPreference(getPanelSizeStorage(), initialModel)
   panel.setModelLabel(initialModel)
   chat.setCurrentModel(initialModel)
   await characterPanel.waitUntilReady()
   await characterPanel.setCurrentModel(initialModel)
     .catch((error) => console.error(error))
-  window.api.reportModel(initialModel, true)
+  window.api.reportInitialModel(initialModel)
   window.api.reportRendererReady('随机动作模式')
+  if (modelInit.fallbackFrom) {
+    const committed = modelInit.commitResult as ModelSwitchResult | undefined
+    if (committed) settingsPanel.setCharacterName(committed.characterName)
+    window.api.reportStatus(`偏好模型加载失败，已回退为 ${modelInit.model}`)
+  }
 }
 
 main().catch(showFatalError)

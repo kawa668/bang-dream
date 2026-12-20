@@ -31,7 +31,8 @@ export class RelationshipTurnTracker {
     generation: number
     requestId: string
     userText: string
-  }): void {
+  }): boolean {
+    if (this.pending.has(input.requestId)) return false
     this.pending.set(input.requestId, {
       characterId: input.characterId,
       generation: input.generation,
@@ -39,6 +40,7 @@ export class RelationshipTurnTracker {
       candidate: extractRelationshipCandidate(input.userText),
       epoch: this.epoch
     })
+    return true
   }
 
   complete(requestId: string): void {

@@ -1,37 +1,21 @@
-import type { OutfitId } from '../../shared/types'
+export const LEGACY_MODEL_PREFERENCE_KEY = 'control-panel.model'
 
-export const MODEL_PREFERENCE_KEY = 'control-panel.model'
-
-interface ModelStorage {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
+interface LegacyModelStorage {
+  removeItem(key: string): void
 }
 
-export function loadModelPreference(
-  storage: ModelStorage | null = safeLocalStorage()
-): OutfitId | null {
-  if (!storage) return null
-  try {
-    const value = storage.getItem(MODEL_PREFERENCE_KEY)?.trim()
-    return value || null
-  } catch {
-    return null
-  }
-}
-
-export function saveModelPreference(
-  storage: ModelStorage | null,
-  id: OutfitId
+export function clearLegacyModelPreference(
+  storage: LegacyModelStorage | null = safeLocalStorage()
 ): void {
   if (!storage) return
   try {
-    storage.setItem(MODEL_PREFERENCE_KEY, id)
+    storage.removeItem(LEGACY_MODEL_PREFERENCE_KEY)
   } catch {
     return
   }
 }
 
-function safeLocalStorage(): ModelStorage | null {
+function safeLocalStorage(): LegacyModelStorage | null {
   try {
     return window.localStorage
   } catch {

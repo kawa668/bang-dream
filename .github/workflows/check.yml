@@ -25,14 +25,36 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install dependencies
         run: npm.cmd ci
 
       - name: Typecheck
         run: npm.cmd run typecheck
 
+      - name: Check model references
+        run: npm.cmd run check:models
+
+      - name: Check Python syntax
+        run: npm.cmd run check:python
+
       - name: Test
         run: npm.cmd run test
 
       - name: Build
         run: npm.cmd run build
+
+      - name: Check renderer bundle privacy
+        run: npm.cmd run check:bundle
+
+      - name: Electron production smoke
+        timeout-minutes: 2
+        run: npm.cmd run smoke:electron
+
+      - name: Electron fault injection
+        timeout-minutes: 3
+        run: npm.cmd run fault:electron

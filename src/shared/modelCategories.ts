@@ -1,5 +1,5 @@
 import type { ModelDescriptor } from './types'
-import { characterFamilyForModel } from './characterProfiles'
+import { characterFamilyForModel } from './characterFamilies'
 
 export interface ModelGroup {
   title: string

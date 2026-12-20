@@ -1,48 +1,53 @@
-import type { ChatMessage } from '../../shared/chat'
+import type { ChatMessage, ChatTurn } from '../../shared/chat'
 import { normalizePositiveInteger } from '../configValidation'
 
 export class ConversationManager {
-  private messages: ChatMessage[] = []
-  private readonly maxHistory: number
+  private turns: ChatTurn[] = []
+  private readonly maxTurns: number
   private readonly getSystemPrompt: () => string
 
   constructor(
     maxHistory: number,
     systemPrompt: string | (() => string)
   ) {
-    this.maxHistory = normalizePositiveInteger(maxHistory, 1)
+    const maxMessages = normalizePositiveInteger(maxHistory, 1)
+    this.maxTurns = Math.max(1, Math.floor(maxMessages / 2))
     this.getSystemPrompt = typeof systemPrompt === 'string'
       ? () => systemPrompt
       : systemPrompt
   }
 
-  append(message: ChatMessage): void {
-    this.messages.push(message)
+  append(turn: ChatTurn): void {
+    this.turns.push({ ...turn })
   }
 
-  payload(): ChatMessage[] {
-    const recent = this.messages.slice(-this.maxHistory)
-    return [{ role: 'system', content: this.getSystemPrompt() }, ...recent]
+  payload(pendingUser?: string): ChatMessage[] {
+    const messages = this.turns.flatMap<ChatMessage>((turn) => [
+      { role: 'user', content: turn.user },
+      { role: 'assistant', content: turn.assistant }
+    ])
+    if (pendingUser) messages.push({ role: 'user', content: pendingUser })
+    return [{ role: 'system', content: this.getSystemPrompt() }, ...messages]
   }
 
   compact(): void {
-    const overflow = this.messages.length - this.maxHistory
-    if (overflow > 0) this.messages.splice(0, overflow)
+    const overflow = this.turns.length - this.maxTurns
+    if (overflow > 0) this.turns.splice(0, overflow)
   }
 
   clear(): void {
-    this.messages = []
+    this.turns = []
   }
 
-  restore(messages: ChatMessage[]): void {
-    this.messages = messages.slice(-this.maxHistory)
+  restore(turns: ChatTurn[]): void {
+    this.turns = turns.slice(-this.maxTurns).map((turn) => ({ ...turn }))
   }
 
-  snapshot(): ChatMessage[] {
-    return this.messages.map((message) => ({ ...message }))
+  snapshot(): ChatTurn[] {
+    return this.turns.map((turn) => ({ ...turn }))
   }
 
   get size(): number {
-    return this.messages.length
+    return this.turns.length * 2
   }
 }

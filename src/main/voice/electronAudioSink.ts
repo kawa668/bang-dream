@@ -30,7 +30,9 @@ export class ElectronAudioSink implements PlaybackSink {
         ? this.timeoutMs
         : Math.max(this.timeoutMs, Math.ceil(durationMs) + this.graceMs)
       const timer = setTimeout(() => {
+        if (!this.pending.has(playbackId)) return
         this.pending.delete(playbackId)
+        this.sendStop(requestId, playbackId)
         reject(new Error('音频播放超时'))
       }, timeoutMs)
       this.pending.set(playbackId, { resolve, reject, timer })
@@ -43,11 +45,15 @@ export class ElectronAudioSink implements PlaybackSink {
   }
 
   stop(requestId: RequestId, playbackId: string): void {
+    this.sendStop(requestId, playbackId)
+    this.settle(playbackId, new Error('语音播放已停止'))
+  }
+
+  private sendStop(requestId: RequestId, playbackId: string): void {
     const window = this.getWindow()
     if (window && !window.isDestroyed()) {
       window.webContents.send('voice:stop', { requestId, playbackId })
     }
-    this.settle(playbackId, new Error('语音播放已停止'))
   }
 
   handlePlaybackEnded(playbackId: string): void {

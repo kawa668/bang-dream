@@ -1,6 +1,15 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+export function resolveDevRendererUrl(
+  isPackaged: boolean,
+  envUrl: string | undefined
+): string | undefined {
+  if (isPackaged) return undefined
+  const trimmed = envUrl?.trim()
+  return trimmed || undefined
+}
+
 export function isTrustedRendererUrl(
   candidateUrl: string,
   rendererEntryUrl: string,

@@ -1,8 +1,10 @@
 import type { CharacterId, RelationshipStage } from './characterTypes'
 
+export const COMPLETED_REQUEST_ID_LIMIT = 128
+
 export interface CharacterRelationshipMemory {
   completedTurns: number
-  lastCompletedRequestId?: string
+  completedRequestIds: string[]
   preferredName?: string
   likes: string[]
   dislikes: string[]
@@ -18,6 +20,7 @@ export interface RelationshipMemoryFile {
 export function createEmptyRelationshipMemory(): CharacterRelationshipMemory {
   return {
     completedTurns: 0,
+    completedRequestIds: [],
     likes: [],
     dislikes: [],
     notes: [],
