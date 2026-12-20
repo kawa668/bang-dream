@@ -596,7 +596,7 @@ GPU process isn't usable. Goodbye.
 
 ## 24. 测试、验收和发布结论的适用边界
 
-- 当前 49 个文件、358/358 单元测试、模型引用检查、Python 语法检查和
+- 当前 49 个文件、359/359 单元测试、模型引用检查、Python 语法检查和
   renderer bundle 隐私检查通过，
   只证明这些静态/行为断言。模型检查确认仓库中的 26 套模型和 3334 个文件
   引用存在且路径安全，不检查贴图内容、动作质量或运行期损坏回退；Python
@@ -749,3 +749,38 @@ GPU process isn't usable. Goodbye.
 - `MediaStreamTrack.stop()` 不以保证派发 `ended` 事件作为完成凭据；脚本包装
   观测实际 `track.stop()` 调用，同时保留录音 `stoppedAt` 必须不早于
   `pointerup` 的断言。
+
+## 27. Windows 测试清理偶发 `ENOTEMPTY`，疑似关系持久化失败
+
+现象：
+
+- 同一代码树的 PR Windows `Check` 通过，但合并后的 `main` run
+  `50631287976` 有一个 `ChatSessionController` 测试在 `rm()` 测试临时目录时
+  报 `ENOTEMPTY`。
+- 日志发生在测试 `afterEach` 清理阶段，不是业务断言或 `writeJsonAtomic()`
+  自身报错。
+
+已确认原因与处理：
+
+- `ChatSessionController.send()` 等待聊天完成，但成功回复触发的关系记忆写入
+  由 `RelationshipTurnTracker` 的串行尾部在后台继续执行；这是“关系写失败
+  不改变聊天 complete、历史写入和 TTS 行为”的既有语义。
+- 测试 `afterEach` 立即递归删除 `controller-relationships-*`，Windows 上可能
+  与仍在运行的 `relationships.json` 原子写入竞争，导致删除非空目录时报错。
+- 新增 `ChatSessionController.waitForRelationshipIdle()`，转发
+  `RelationshipTurnTracker.waitForIdle()`；测试 helper 在删除临时目录前先
+  `dispose()` 并等待该尾部收敛。生产 `send()` 的返回时机与无阻塞语义不变。
+- 新增带受控 Promise gate 的确定性回归测试，确认空闲等待会阻塞到尾部提交
+  真正完成。修复后完整门禁为 49 个文件、359/359 项测试通过，控制器文件
+  连续重复运行 20 次通过。
+
+排查顺序：
+
+1. 先区分 `ENOTEMPTY` 来自测试删除临时目录，还是来自业务原子写入；不要仅凭
+   测试清理异常判断关系文件格式或用户数据损坏。
+2. 检查测试结束前是否还有由聊天完成事件排入后台的 `RelationshipTurnTracker`
+   尾部提交；不要用固定 `sleep` 或吞掉删除错误掩盖竞态。
+3. 测试清理应先取消并收敛待处理异步工作，再删除临时目录；本路径应使用
+   `waitForRelationshipIdle()`，并保留 gate 回归测试验证真正等待。
+4. 检查 `%TEMP%` 中可疑目录时先核对创建时间/文件名，避免把修复前保留的旧
+   测试目录误判为本次泄漏；不得读取真实用户目录来排查测试竞态。

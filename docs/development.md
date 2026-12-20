@@ -125,7 +125,8 @@ Vitest 测试、生产构建和 renderer bundle 门禁。`check:bundle` 扫描
   有界标点子句，并拒绝常见凭据、健康/医疗事实和明显指令/角色冒充内容。
 - 关系记忆测试覆盖当前 generation 的成功非空、错误、空回复、取消、过期和
   最近 128 个已完成 ID 的窗口内乱序重放、并发同 ID、跨重启重放、窗口裁剪、
-  旧单字段迁移和无效 ID 拒绝；窗口外不保证去重，瞬时写失败不补偿。
+  旧单字段迁移、无效 ID 拒绝，以及 `waitForRelationshipIdle()` 对后台提交
+  尾部的确定性等待；窗口外不保证去重，瞬时写失败不补偿。
 - 关系记忆写入失败不改变聊天 complete、历史写入和 TTS 行为，只记录错误并
   投递状态提示；reporter 自身抛错会被隔离，后续提交仍能运行。
 - 面板位置、尺寸、页签、拖动/缩放边界。
@@ -157,8 +158,11 @@ electron-vite production build: pass
 拒绝的执行环境问题，不是源码或测试失败。既有
 `vendor/live2d.min.js` classic-script warning 仍然保留。
 
-PR #2 已合并到 `main`，`da43753` 与 `origin/main` 一致。远端 Windows `Check`
-运行 `46400180716` 记录为成功。
+PR #2 已合并到 `main` 为 `da43753`，远端 Windows `Check` 运行
+`46400180716` 记录为成功。PR #3 随后合并为 `b6d6a30`；其分支与 PR 的
+Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了测试临时
+目录清理与后台关系写入的 Windows 时序竞态，后续修复增加显式等待与 gate
+回归测试，当前完整门禁为 49 个文件、359/359 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
 关系记忆成功计数、阶段推进、角色隔离、跨重启恢复和失败路径验收。详细证据见
@@ -523,10 +527,10 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 - 没有自动安装器、自动更新和发布签名。
 - 已有 `.github/workflows/check.yml`，会在 Windows runner 上执行
   `npm ci`、类型检查、模型引用、Python 语法、测试、构建、renderer bundle
-  隐私检查、Electron 生产冒烟及真实故障注入。交付分支
-  `codex/hardening-and-verification` 的 PR #3 已在 Windows 远端通过 push run
-  `50630325174` 与 pull_request run `50630349057`，因此新增步骤已有远端证据；
-  `main` 此时仍为 PR #2 合并后的 `da43753`。
+  隐私检查、Electron 生产冒烟及真实故障注入。PR #3 的分支/PR Windows 运行
+  `50630325174` / `50630349057` 已通过并合并为 `b6d6a30`；合并后的
+  `main` 运行 `50631287976` 暴露测试清理竞态，后续修复新增关系提交收敛等待
+  与 gate 测试，远端修复结果以新的 PR 运行记录为准。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

@@ -130,13 +130,18 @@ async function createControllerWithMemory(
   overrides: Partial<ChatSessionControllerOptions> = {}
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'controller-relationships-'))
-  memoryCleanups.push(() => rm(dir, { recursive: true, force: true }))
+  let controller: ChatSessionController | undefined
+  memoryCleanups.push(async () => {
+    controller?.dispose()
+    await controller?.waitForRelationshipIdle()
+    await rm(dir, { recursive: true, force: true })
+  })
   const file = join(dir, 'relationships.json')
   const store = new RelationshipMemoryStore(file)
   await store.load()
   const payloads: ChatMessage[][] = []
   const relationshipErrors: unknown[] = []
-  const controller = createController({
+  controller = createController({
     relationshipStore: store,
     onRelationshipError: (error) => relationshipErrors.push(error),
     createProvider: () => ({
@@ -870,6 +875,38 @@ describe('ChatSessionController', () => {
     expect(cancelVoiceCalls).toBe(1)
     expect(controller.characterId).toBe('mutsumi')
     expect(events).toEqual([])
+  })
+
+  it('waits for tracked relationship commits to become idle', async () => {
+    let markStarted!: () => void
+    let releaseCommit!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve
+    })
+    const store = new InMemoryRelationshipStore()
+    const commit = store.commit.bind(store)
+    vi.spyOn(store, 'commit').mockImplementation(async (input) => {
+      markStarted()
+      await gate
+      return commit(input)
+    })
+    const controller = createController({ relationshipStore: store })
+
+    await controller.send('req-idle', 'hello')
+    await started
+    let idle = false
+    const waiting = controller.waitForRelationshipIdle().then(() => {
+      idle = true
+    })
+    await Promise.resolve()
+
+    expect(idle).toBe(false)
+    releaseCommit()
+    await waiting
+    expect(idle).toBe(true)
   })
 
   it('uses stored relationship memory in the next turn prompt', async () => {
