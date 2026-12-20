@@ -284,6 +284,10 @@ export class ChatSessionController {
     this.options.cancelVoice()
   }
 
+  async waitForRelationshipIdle(): Promise<void> {
+    await this.relationshipTurns.waitForIdle()
+  }
+
   private mutate<T>(task: () => Promise<T>): Promise<T> {
     return this.mutationQueue.run(task)
   }

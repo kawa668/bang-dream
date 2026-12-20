@@ -2,9 +2,8 @@
 
 更新时间：2026-12-20
 仓库：`https://github.com/kawa668/bang-dream.git`
-主线：`main` / `da43753cbc7cab59fd76375812ff2a134784ef44`
-交付分支：`codex/hardening-and-verification`
-草稿 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）
+主线：`main` / `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`
+已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）
 
 ## 一、先读结论
 
@@ -15,17 +14,20 @@
 真实 Electron 故障注入、IPC/媒体边界收口、renderer 私有 persona 隔离、
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
 真实麦克风权限/Opus 录音声学输入闭环已在交付分支落地、验证并提交；其余复盘风险、
-真人/多设备/噪声与长稳验收和产品决策尚未处理”的阶段。本轮成果已提交到
-交付分支并通过远端 Windows CI，正在等待 PR 审核与合并，尚未进入 `main`。
+真人/多设备/噪声与长稳验收和产品决策尚未处理”的阶段。PR #3 已合并进入
+`main`；合并后的 CI 暴露一个测试清理与关系后台写入的 Windows 时序竞态，
+后续修复已增加关系提交收敛等待与确定性回归测试。
 
-- PR #2 `codex/character-personality-depth` 已合并，当前主线是 `da43753`。
-- 本轮源码、测试、验证脚本和 CI 已提交为 `ff5b34a`
-  （`fix: harden runtime boundaries and verification`），文档与验收记录已提交为
-  `ea762b1`（`docs: record hardening and acceptance results`），随后在同一
-  分支同步交付状态。工作区在提交后保持干净。
-- PR #3 为草稿，基线 `main`；远端 Windows `Check` 在 push run
-  `50630325174` 和 pull_request run `50630349057` 均成功，包含模型引用、
-  Python 语法、bundle 隐私/CSP、Electron 生产冒烟和 15 类故障注入。
+- PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
+  合入当前主线 `b6d6a30`。
+- PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
+  提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
+  Windows `Check` 均成功。
+- 合并后的 `main` push run `50631287976` 在 `Test` 阶段失败：
+  `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
+  Windows 偶发 `ENOTEMPTY`。后续提交增加
+  `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试；本地完整
+  门禁为 49 个测试文件、359/359 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -185,14 +187,16 @@
   不透明角色像素；运行时 motions 为 `42..107`、expressions 元数据为
   `18..29`，均与对应 `model.json` 精确一致；26 套首条动作均被接受。
 
-最新 `npm run check` 为 49 个测试文件、358/358 项测试通过，26 套模型 3334
+最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
 若叶睦` 同新构建回归通过。完整边界见下文；麦克风验收仍是页面合成事件和
 真实设备声学的组合，不是真人/噪声/长稳或真实物理按键验收。
 
-远端 Windows CI 已对交付分支复验通过：push run `50630325174`（1m59s）和
-pull_request run `50630349057`（2m11s）均为 `success`，对应 PR #3。
+PR #3 分支的 push run `50630325174`（1m59s）和 pull_request run
+`50630349057`（2m11s）均为 `success`。合并后 `main` push run
+`50631287976` 在 `Test` 阶段暴露了 Windows 临时目录 `ENOTEMPTY` 竞态；
+后续修复见本文件交付记录，不能把分支 CI 通过当作主分支运行也已通过。
 
 ### 2026-12-18 持久化、模型权威、关系幂等、schema、聊天回合、异步生命周期、自动化门禁、故障注入、IPC/媒体边界、renderer persona 隔离、模型回退、Live2D 边界与 CSP 复验（历史阶段）
 
@@ -685,10 +689,10 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 
 - 不要把仍未实施的复盘建议或旧验收描述成已实现修复。
 - 不要把 `da43753` 当成包含工作区标题修复或第一阶段修复的提交；这些改动
-  位于交付分支 `codex/hardening-and-verification` 的 `ff5b34a` / `ea762b1`
-  及其后续文档提交，尚未合并进 `main`。
+  已通过 PR #3（合并提交 `b6d6a30`）进入 `main`，包括 `ff5b34a` /
+  `ea762b1` 及其后续文档提交。
 - 不要再说 API Key 未绑定 endpoint 或启动失败没有顶层退出收敛；它们已在
-  交付分支修复、提交并验证，PR #3 等待审核合并。
+  PR #3 中修复、提交、合并并验证。
 - 不要把 CDP/DOM 验收当成真实物理鼠标穿透。
 - 不要把 Win32 `SetCursorPos`/`mouse_event` 的系统级命中和点击穿透证据写成
   人类手持物理鼠标或触控硬件验收；它证明 OS 输入链路和后台实际点击，但仍
