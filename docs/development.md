@@ -188,7 +188,7 @@ CI=true npm run fault:electron: pass（15 个场景）
 ```
 
 构建仅保留既有 `vendor/live2d.min.js` classic-script warning。当前工作区仍含
-未提交标题修复、两阶段修复、关系有界幂等、配置与关系 schema、聊天成功
+当时工作区含未提交标题修复、两阶段修复、关系有界幂等、配置与关系 schema、聊天成功
 回合投影、聊天取消终态/命令受理、语音进程所有权、自动化门禁、验证记录和
 被忽略的隔离用户目录；测试通过只覆盖现有断言，不代表窗口外幂等、瞬时写
 失败补偿、真实 GPT-SoVITS/Faster Whisper 环境等其余风险已修复。
@@ -523,9 +523,10 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 - 没有自动安装器、自动更新和发布签名。
 - 已有 `.github/workflows/check.yml`，会在 Windows runner 上执行
   `npm ci`、类型检查、模型引用、Python 语法、测试、构建、renderer bundle
-  隐私检查、Electron 生产冒烟及真实故障注入。工作流已在当前未提交工作区更新；
-  此前 PR #2 合并后的运行
-  `46400180716` 记录为成功，但不等同于这些新步骤已有远端通过记录。
+  隐私检查、Electron 生产冒烟及真实故障注入。交付分支
+  `codex/hardening-and-verification` 的 PR #3 已在 Windows 远端通过 push run
+  `50630325174` 与 pull_request run `50630349057`，因此新增步骤已有远端证据；
+  `main` 此时仍为 PR #2 合并后的 `da43753`。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

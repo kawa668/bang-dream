@@ -18,6 +18,10 @@
 
 当前 `main` 已合并 PR #2，主线提交为
 `da43753cbc7cab59fd76375812ff2a134784ef44`，与 `origin/main` 一致。
+当前交付分支为 `codex/hardening-and-verification`，草稿 PR #3 以 `main`
+为基线；核心源码提交 `ff5b34a`，文档提交 `ea762b1`。远端 Windows `Check`
+的 push run `50630325174` 与 pull_request run `50630349057` 均成功，改动
+尚未合并进 `main`。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -651,6 +655,11 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
   `check:models` 覆盖。新增脚本后 `npm run check` 通过：49 个测试文件、
   358/358 项测试、3334 个模型引用、构建及 renderer bundle/CSP 门禁全通过。
   证据见 `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+
+2026-12-20 交付状态：本轮源码、测试、脚本、CI 与文档已提交到
+`codex/hardening-and-verification` 分支并推送，草稿 PR #3 已创建；两次远端
+Windows `Check` 均成功。上述阶段记录中的“工作区/尚未提交”保留为当时状态，
+当前是否已合并以 `git` 和 PR #3 状态为准；`main` 此时仍为 `da43753`。
 
 ## 文档索引
 

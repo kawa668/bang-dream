@@ -424,7 +424,8 @@ GPU process isn't usable. Goodbye.
 - 回归测试覆盖旧配置迁移、同源保留、跨源清除、新密钥重绑定、请求层拒绝
   陈旧绑定、设置页提示和明文不落盘。
 
-当前结论：该缺陷已在当前工作区修复并通过定向及完整自动测试（尚未提交）。
+当前结论：该缺陷已在交付分支 `codex/hardening-and-verification` 修复、提交，
+通过定向与完整自动测试及 PR #3 两次远端 Windows CI。
 仍不要打印解密值或完整请求头；若未来新增其他凭据、代理档或 provider 级
 覆盖，必须继续验证凭据与 endpoint origin 的绑定，不能只依赖 `hasApiKey`。
 
@@ -621,7 +622,8 @@ GPU process isn't usable. Goodbye.
   启动挂起终止，以及运行中服务忽略退出命令时的有界等待和强制终止。TTS 启停
   交错和端口复用也已验证；播放超时先发送 `voice:stop` 有单元测试。它不覆盖
   实际 GPT-SoVITS/Faster Whisper 依赖、权重、GPU 推理、物理输入或屏幕像素；
-  若 CI 新步骤尚无远端成功记录，不能沿用旧 PR #2 结果代替。
+  PR #3 的 push run `50630325174` 和 pull_request run `50630349057` 已证明
+  新增步骤在远端 Windows runner 通过，旧 PR #2 结果不再作为这些步骤的证据。
 - `smoke:voice` 在 2026-12-20 以隔离生产 Electron 逐套跑通若叶睦、千早爱音、
   白祥、黑祥、墨提斯。五套实际 GPT-SoVITS 权重均生成合法非空 WAV，完成
   renderer 播放、WAV IPC 回送、Faster Whisper `large-v3-turbo` 非空转录，
