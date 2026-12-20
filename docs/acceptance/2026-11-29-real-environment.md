@@ -1,5 +1,11 @@
 # 2026-11-29 真实环境验收记录
 
+> 历史状态说明（2026-12-02）：本文件记录 2026-11-29 至 2026-11-30 的验收，
+> 其中 detached worktree、`2a1c236` 未推送、远程 CI 未运行和生产 GUI 阻断等
+> 结论只描述当时状态。PR #2 已合并到 `main`，当前主线为
+> `da43753cbc7cab59fd76375812ff2a134784ef44`；最新关系记忆验收见
+> `docs/acceptance/2026-12-02-relationship-memory.md`。
+
 ## 范围
 
 本记录总结 2026-11-29 在 Windows 本机对 Live2D 应用进行的真实环境验收。
@@ -574,6 +580,8 @@ GPU process isn't usable. Goodbye.
   目录。
 
 ### 发布状态边界
+
+以下内容是 2026-11-30 当时的历史记录，已被 2026-12-02 的 PR #2 合并结果取代。
 
 - 当前 detached worktree 的实现基线是 `e22bbcd`，实现 HEAD 是 `cea4193`。
 - `cea4193` 尚未推送，远程 Windows CI 未运行。

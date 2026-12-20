@@ -61,11 +61,15 @@
 
 - 避免声音、人格和聊天历史不一致。
 - 保留未来“一个角色多种音色”的扩展空间，但现在不引入动态组合。
-- System Prompt 只存在于共享常量/main 可加载代码中，不发送完整提示词给
-  renderer。
+- 最终组装的 System Prompt、动态关系事实和 LLM 请求只在主进程生成，不通过
+  IPC 发送完整提示词给 renderer。2026-12-18 复盘发现静态 persona 会经
+  `modelCategories -> characterProfiles -> characterPersonas` 被打进 renderer
+  包；后续工作区已把模型家族映射拆到轻量 `characterFamilies.ts`，并增加
+  `check:bundle` 扫描生产构建，当前 renderer 产物不含私有 persona 文本。
 
 实现位置：
 
+- `src/shared/characterFamilies.ts`
 - `src/shared/characterProfiles.ts`
 - `src/shared/voice.ts`
 - `src/main/config.ts`
@@ -124,6 +128,11 @@ Base URL、API Key、模型、temperature、timeout 和 maxHistory 是全局设�
 
 这是业务规则，不是当前待修复的缺陷。任何改变都必须先得到用户明确确认。
 
+2026-12-18 复盘补充：磁盘上仍先持久化新角色，再清空聊天文件，两次写入不是
+跨文件原子事务。当前 `memory.json` 带 `characterId`，若在两次写入之间退出，
+重启会识别旧历史所有权不符，隔离为 `.other-character-*` 并恢复空历史，不会
+把旧内容挂到新角色。该实现保留“切换角色必须清空历史”的产品规则。
+
 ## 7. 主进程掌握敏感能力和资源
 
 **状态：已采用**
@@ -168,12 +177,18 @@ Base URL 为空时在请求前返回中文配置提示，不发起相对 URL 请
 
 - ChatManager 使用 `busy` 防止并发发送。
 - ChatPanel 用 `requestId` 将 delta/complete/error 绑定到正确气泡。
-- ChatSessionController 使用 generation 丢弃旧会话事件。
+- ChatSessionController 使用 generation 丢弃旧聊天事件。
 
 原因：
 
 - 忙碌错误不能污染正在流式输出的助手气泡。
 - 角色切换后迟到的网络/语音回调不能写入新人格。
+
+2026-12-18 复盘时确认这只是目标规则的部分实现：配置保存取消在途回复时没有
+终止事件，STT 不随角色 generation 失效，结果可由 renderer 自动发送。随后
+这些路径已在工作区修复：`send` 与清空/设置/切角色共享受理队列，取消回复发出
+`chat:cancelled` 终态并丢弃迟到事件；STT 捕获 speech epoch，旧代际结果不会
+发出；renderer 在活跃回复结束后才发送排队的语音对话文本。
 
 ## 10. JSON 持久化串行、原子化
 
@@ -181,6 +196,14 @@ Base URL 为空时在请求前返回中文配置提示，不发起相对 URL 请
 
 `SerialTaskQueue` 保证同一文件的读改写顺序；写文件使用同目录临时文件再
 rename。
+
+它的边界是“同一队列和同一文件的正常失败原子替换”，不包含跨文件事务或
+fsync 持久化保证。当前 `ConfigService.commit(update)` 在该队列上串行生成并
+发布最新配置，LLM、角色与语音不再用旧完整快照互相覆盖；`memory.json` 通过
+`characterId` 识别角色切换跨文件崩溃窗口。`currentModel` 也已纳入同一配置
+权威。`ConfigService` 与 `RelationshipMemoryStore` 加载时执行已知容器和字段
+类型/内容 schema 校验，异常持久化结构进入备份恢复路径，不再把未校验对象
+直接传入归一化或提示词组装。
 
 原因：
 
@@ -198,18 +221,26 @@ rename。
 
 **状态：已采用**
 
-JSON 语法损坏时：
+JSON 语法、根 schema 或字段/记录类型损坏时：
 
 - `config.json` -> `config.json.corrupt-<timestamp>`
 - `memory.json` -> `memory.json.corrupt-<timestamp>`
+- `relationships.json` -> `relationships.json.corrupt-<timestamp>`
 
-配置恢复默认值，聊天历史恢复为空。应用继续启动。
+配置恢复默认值，聊天历史恢复为空，关系文件恢复为空记录。应用继续启动。
+
+`relationships.json` 只有单角色记录非法且根结构有效时，原文件先复制到
+`.corrupt-<timestamp>`，内存中只重置损坏角色，保留其他角色；下一次成功提交
+才写回净化结果。配置中只发生数值越界或旧格式字段时仍按迁移规则回退并写回，
+不视为文件损坏。
 
 注意：
 
 - 当前已确认备份和继续启动逻辑有效。
 - 恢复提示通过 renderer-ready 握手排队投递，已在隔离生产环境中确认可见；
   后续修改启动顺序时必须保留送达顺序测试。
+- 以上“恢复提示已确认可见”针对 `config.json` 和 `memory.json`，不包含
+  `relationships.json`；后者的生产恢复 UI 边界见本文第 23 节。
 
 ## 12. 键位规则
 
@@ -255,13 +286,19 @@ JSON 语法损坏时：
 
 - 只接受精确 renderer file URL 或开发 URL。
 - 陌生导航、重定向和新窗口拒绝。
-- 媒体权限只开放给可信主 frame。
+- 媒体权限只开放给可信主 frame 的 `audio`；视频、音视频组合、unknown 和
+  缺失字段拒绝。
+- 打包态忽略 `ELECTRON_RENDERER_URL`，开发 URL 只用于未打包调试运行。
+- renderer 使用严格生产 CSP：默认拒绝、脚本/样式/字体/连接仅 `'self'`，
+  禁止内联脚本/样式属性、eval、worker、object、frame、base URI 和表单提交；
+  本地图片与音频只放行必要的 `data:`/`blob:` 来源。
+- 为满足严格 CSP，PixiJS 通过官方 `@pixi/unsafe-eval@6.5.10` 在创建 renderer
+  前安装兼容补丁，不在生产策略中开放 `'unsafe-eval'`。
 - 单实例锁避免多个服务/配置写入者。
 - 配置损坏不导致永久无法启动。
 
 需要继续注意：
 
-- 当前没有完整 CSP。
 - 当前没有正式签名安装包和升级机制。
 
 ## 16. 已明确暂缓或放弃的方向
@@ -327,6 +364,8 @@ JSON 语法损坏时：
 - 播放超时取基础 30 秒与“音频时长 + 15 秒余量”的较大值。
 - 无法解析 WAV 时回退基础 30 秒，不使用无限等待。
 - 正常 `ended`、播放错误和主动停止都会立即结算并清除计时器。
+- 播放等待超时会先向 renderer 发送对应 `voice:stop`，再以“音频播放超时”
+  拒绝主进程等待，避免超时后音频继续播放。
 
 实现位置：
 
@@ -370,7 +409,8 @@ JSON 语法损坏时：
 
 **状态：已采用**
 
-- renderer -> main 的现有 21 个通道集中注册在 `src/main/ipcHandlers.ts`。
+- renderer -> main 的 22 个通道（17 `send` + 5 `invoke`）集中注册在
+  `src/main/ipcHandlers.ts`。
 - `registerIpcHandlers(ipc, context)` 接收 `ipcMain` 和最小接线上下文，不直接
   读取 `main/index.ts` 的全局变量。
 - 上下文通过 getter 取得当前聊天、语音、STT、音频、记忆和配置服务，避免服务
@@ -378,8 +418,8 @@ JSON 语法损坏时：
 - `main/index.ts` 继续负责启动顺序和真实服务装配。
 - 测试使用 fake `on/handle` 验证通道清单和关键行为，不启动 Electron。
 
-本轮是保持行为不变的边界拆分。没有增加新的 IPC，也没有改变 sender 权限
-语义；安全加固必须另立任务并补充对应行为测试。
+该边界拆分本身没有增加新的 IPC；后续工作区已在不改变通道集合的前提下补齐
+可信主帧检查和运行时参数校验。
 
 ## 23. 深度五人格和轻量按角色关系记忆
 
@@ -393,8 +433,11 @@ JSON 语法损坏时：
 - `relationships.json` 存放在 Electron `userData`，按角色独立保存。
 - 清空聊天历史或切换角色不清空关系记忆；聊天历史仍遵守切换角色清空的既有
   产品规则。
-- 只有当前 generation 的成功非空回复提交；错误、空回复、取消、过期和重复
-  requestId 不提交。
+- 设计规则是只有当前 generation 的成功非空回复提交；错误、空回复、取消、
+  过期和重复 requestId 不提交。当前按角色保存最近 128 个
+  `completedRequestIds`，阻止窗口内乱序重放、并发同 ID 和跨重启重复；旧
+  `lastCompletedRequestId` 在加载时迁移。窗口外不保证去重，瞬时写失败不补偿，
+  详见第 25 节。
 - 关系记忆只在主进程读写，不通过 preload/IPC 暴露给 renderer。
 - 每次组装 LLM payload 时用当前角色 persona 和当前关系快照生成 system prompt。
 
@@ -420,9 +463,380 @@ JSON 语法损坏时：
 
 验证边界：
 
-- 自动化覆盖 persona、提示词、阶段阈值、事实过滤、串行原子保存、根损坏备份、
-  成功-only、取消/失败/过期/重复隔离和写入失败不改变聊天事件。
+- 自动化覆盖 persona、提示词、阶段阈值、事实过滤、串行原子保存、根损坏与
+  单角色非法记录复制备份、兄弟角色保留、成功-only、取消/失败/过期/重复隔离
+  和写入失败不改变聊天事件。
 - 无 API Key 公开端点的 15 个单轮样本（每个角色各覆盖初识/熟悉/亲近一次）
   均盲评归属正确；这是条件性质量证据，低情绪、技术问题和多轮连续性仍未验证。
-- 本执行环境未完成生产 GUI 验收，不能宣称当前生产窗口持久化或五角色实机切换
-  通过。
+- 2026-12-02 在合并后的 `da43753` 上使用隔离生产目录和本地 mock 完成了
+  13 次连续成功回复验收：关系事实、`initial/familiar/close` 阶段推进、五角色
+  独立计数、跨重启恢复、切换角色后保留和清空聊天历史后保留均获得实际
+  renderer/IPC/持久化证据。
+- 失败回复和空白消息不增加关系计数也已获得隔离生产证据。
+- 损坏 `relationships.json` 已通过新隔离生产复验：备份和恢复提示可见，随后
+  成功提交写回有效文件，再次重启正常。恢复加载只建立内存空记录，不立即写回。
+- 原启动角色标题 P2 已修复：启动配置和后续角色事件统一同步顶部与 AI 页，
+  并防止迟到的启动配置覆盖新角色；墨提斯隔离生产重启和切回若叶睦已通过
+  CDP/DOM 与真实 preload/IPC 复验。
+- OBS 32.2.1 窗口采集已复验，能识别 Electron 窗口并显示模型；真实语音/TTS/STT、
+  真实物理鼠标穿透和 26 套模型逐套加载仍未完成。验收详情见
+  `docs/acceptance/2026-12-02-relationship-memory.md`。
+
+## 24. 透明穿透窗口的验收证据分级
+
+**状态：已采用**
+
+透明、置顶、鼠标穿透窗口的验收证据分为三类：
+
+- CDP/DOM 状态与事件验证：可检查 renderer 状态、preload API、IPC、主进程
+  服务和持久化结果。
+- Win32 系统级指针输入验证：由 `SetCursorPos`/`mouse_event` 穿过 Windows
+  输入队列和系统命中测试，验证扩展样式、根窗口命中、模型右键、面板拖动/
+  缩放/关闭、过程外拦截及后台原生窗口实际收到 click-through 点击。
+- 人类手持物理设备/硬件输入验证：必须由真人使用物理鼠标或触控硬件确认模型
+  右键、面板拖动/缩放、面板外点击和 click-through 行为。
+
+原因：
+
+- 在透明、鼠标穿透窗口下，CUA 点击可能被判断为落在下层窗口。
+- AX 树可以读取 Electron 面板，但不能保证物理点击送达。
+- CDP 触发真实 DOM 事件可以证明应用链路，不证明操作系统层面的命中测试和
+  鼠标穿透。
+- Win32 注入能证明 OS 输入/命中链路，但仍由程序控制坐标和按钮，不能冒充
+  真人手持硬件、触控或混合 DPI 人工操作。
+
+因此三类证据不得互相替代。没有系统级或人工硬件输入记录时，只能写“CDP
+状态/事件通过，物理交互待确认”；只有 Win32 记录时不得写“真人物理输入
+验收通过”。
+
+验收记录：
+
+- `docs/acceptance/2026-12-20-system-pointer-input.md`
+- `docs/acceptance/2026-12-02-relationship-memory.md`
+
+## 25. 2026-12-18 复盘结论与待决事项
+
+**状态：状态持久化、关系请求有界幂等、配置/关系记录运行时 schema、聊天成功回合投影、聊天/STT 异步生命周期、IPC/媒体边界、renderer 私有 persona 隔离、偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、自动化门禁、真实故障注入、真实语音引擎闭环、本机默认设备真实麦克风声学输入、Win32 系统级指针输入和 26 套模型逐套渲染/首条动作已在工作区实施验证但未提交；真人/多设备/噪声/长稳验收、人类手持硬件输入、全部动作/expression 逐条视觉和产品决策待确认**
+
+复盘覆盖需求、架构、代码、持久化、语音、安全、测试和发布边界。确认的结论：
+
+- 当前规模与 Electron 主进程/preload/renderer 分层、主进程独占敏感能力、
+  简单串行 JSON 和小模块划分基本匹配，不建议整体重写、引入数据库或通用
+  任务框架。
+- 优先问题不是目录拆分，而是状态所有权和异步生命周期。复盘时确认 API Key
+  可随端点转发、配置多源覆盖、角色跨文件崩溃窗口、聊天/STT 缺少终态和
+  代际、托管语音进程启停与所有权竞态、持久化语义校验和幂等缺口。
+- 复盘时静态 persona 会经共享依赖进入 renderer bundle；随后工作区已把 UI
+  所需角色族/模型映射拆到 `characterFamilies.ts`，并增加 `check:bundle`
+  产物门禁。当前 renderer 产物不含私有 persona 文本，动态关系事实和最终
+  提示词仍在主进程。
+- 复盘时 `lastCompletedRequestId` 只能提供相邻去重；随后工作区已改为每角色
+  最近 128 个 `completedRequestIds` 的有界窗口，并迁移旧字段。它不是无限期
+  幂等，窗口外旧 ID 不保证去重；关系写入的瞬时失败仍不自动补偿。保留“不阻塞
+  聊天完成”的取舍，是否需要更长期保证或恢复补偿需明确需求。
+- 模型清单存在不代表素材授权可发布。历史规格记录了解包模型仅限个人使用；
+  在许可证明确前，不建设公开素材包、安装器或镜像发布。
+- 单窗口让控制面板也属于 OBS 捕获画面。是否必须把直播输出与操作面板隔离
+  尚未决定，因此不把双窗口重构视为已采用方案。
+
+第一阶段已在当前工作区落地并验证，仍未提交：
+
+- `.gitignore` 排除 `.manual-userdata-*/`，历史隔离目录继续留在仓库外或
+  磁盘上但不进入 Git。
+- LLM 配置增加 `apiKeyOrigin`。同 origin 换路径保留密钥；跨 origin 且密钥
+  留空会清除旧密文，重输后才绑定新 origin；旧配置缺失绑定字段时迁移绑定到
+  当时持久化的 endpoint origin，解密前再次校验 origin。
+- `whenReady()` 启动链通过 `runStartupTask()` 统一收敛拒绝，失败上报、提示
+  并 `app.exit(1)`；错误报告或对话框抛错不会阻断退出。
+- 第一阶段结束时完整自动验证为 46 个文件、253/253 项测试，类型检查和生产构建通过；
+  这只是工作区验证，不替代真实 Electron/OBS/语音物理输入回归。
+
+第二阶段首批修复也已落地，仍未提交：
+
+- `ConfigService` 持有当前配置，通过串行 `commit(update)` 原子保存后发布
+  新快照。LLM 设置、角色切换、语音设置和控制器交叉更新都基于最新值提交，
+  主进程全局 `appConfig` 镜像已移除。
+- `memory.json` 改为带 `version`、`characterId`、`entries` 的结构；旧裸数组
+  加载时迁移绑定当前角色，其他角色的历史隔离备份为空，非法条目进入损坏备份。
+  角色切换先提交新角色，再以新角色所有权清空历史。
+- 该阶段完整自动验证为 46 个文件、264/264 项测试，类型检查和生产构建通过；
+  这些证据仍不替代真实 Electron 故障注入和物理输入回归。
+
+模型偏好主进程权威也已落地并验证：
+
+- `config.json` 增加 `currentModel`；旧配置缺失或与当前角色模型族不符时迁移
+  到角色默认模型。renderer 启动读取主进程配置，旧 `localStorage` 键只清理。
+- 模型加载预检通过后通过 `model:commit` 等待主进程提交。失败时会话、角色和
+  偏好保持已提交状态，画面回滚；最新请求获胜，过期提交不会覆盖新状态。
+- 同角色换装只写模型偏好并保留聊天会话；跨角色切换仍清空历史，341 模型族
+  内白祥、黑祥和墨提斯保持当前人格。
+- 当时完整自动验证为 46 个文件、276/276 项测试，类型检查和生产构建通过；
+  仍不替代真实 Electron 故障注入和物理输入回归。
+
+关系请求有界幂等随后也在工作区落地并验证：
+
+- 每角色保存最近 128 个已完成 `completedRequestIds`；窗口内乱序重放、并发
+  同 ID 和跨重启重放不增加计数，进行中同 ID 不覆盖原回合或启动第二次 LLM
+  请求。旧单字段加载时迁移，非法请求 ID 不提交。
+- 该阶段完整自动验证为 46 个文件、283/283 项测试，类型检查和生产构建通过；
+  仍不替代真实 Electron 故障注入和物理输入回归。
+
+配置与关系记录运行时 schema 随后也在工作区落地并验证：
+
+- `ConfigService.load()` 校验已知容器和字段类型；JSON、容器或字段类型非法时
+  备份原始 `config.json` 并恢复默认配置。合法类型但数值越界或旧格式字段仍按
+  既有迁移回退并写回，两条恢复路径保持区分。
+- `RelationshipMemoryStore` 校验单角色完成的字段、列表项和请求 ID；单角色
+  记录非法时先复制原文件到 `.corrupt-*`，仅重置损坏角色、保留兄弟角色并回报
+  具体角色，下一次成功提交才写回。根文件损坏仍走原有整文件备份与空恢复。
+- 当前完整自动验证为 46 个文件、285/285 项测试，类型检查和生产构建通过；
+  仍不替代真实 Electron 故障注入和物理输入回归。
+
+聊天成功回合投影随后也在工作区落地并验证：
+
+- 展示历史和 LLM 上下文分开建模。`memory.json` 升为 `version: 2`，内部条目
+  通过 `turnId` 把用户提问和成功助手回复绑定为回合；`load()` 保留失败或
+  取消的用户消息用于展示，`loadTurns()` 只投影完整配对回合。
+- v1 文件和旧裸数组在加载时把相邻 user/assistant 配为成功对、孤立条目分配
+  独立 `turnId` 后迁移到 v2；角色错配检查仍先于迁移，错配历史不会被带入
+  新角色。
+- `ConversationManager` 只保存与裁剪完整回合，待处理用户消息仅在当前
+  Provider payload 中临时附加；失败、取消、空回复和过期事件不会污染后续
+  上下文。`maxHistory` 在奇数或极小时按完整回合取整，不拆问答对。
+- 当前完整自动验证为 46 个文件、290/290 项测试，类型检查和生产构建通过；
+  仍不替代真实 Electron 跨重启故障注入。
+
+聊天/STT 异步生命周期随后也在工作区落地并验证：
+
+- `ChatManager.cancel()` 发出 `chat:cancelled` 非错误终态并丢弃取消后的迟到
+  chunk/complete；`ChatSessionController.send()` 经串行队列与其他命令按受理
+  顺序执行，设置更新、清空和角色切换取消在途回复时 renderer 能恢复输入。
+  写盘期间旧会话事件被屏障缓冲；写盘失败原样放行以保留待完成回合，写盘成功
+  则丢弃缓冲并只发取消终态，防止 I/O 期间完成的回复污染新状态。
+- STT 转录在 IPC 入口捕获 speech epoch，旧代际结果被丢弃；renderer 在当前
+  reply 活跃时暂存语音对话文本，complete/error 后再发，cancelled 或 clear
+  时丢弃，避免绕过忙碌锁或写入新角色。
+- TTS/STT 管理器保留自有进程所有权，跨后续探测不会把自有进程误判为外部
+  服务；启动中禁用、播放中禁用、切音色和进程退出重启清空旧代际/旧音色，
+  外部服务不被停止。启动轮询、Faster Whisper 探测与退出请求、管理器等待
+  均有期限。
+- 当前完整自动验证为 46 个文件、308/308 项测试，类型检查和生产构建通过；
+  仍不替代真实 Electron 或真实语音子进程故障注入。
+
+自动化门禁与最小 Electron 生产冒烟随后也在工作区落地并验证：
+
+- 模型引用门禁校验 manifest 描述、唯一 ID 和每套模型的模型/贴图/物理/动作/
+  表情引用，拒绝绝对路径、路径穿越、缺失或非普通文件。当前 26 套模型、3334
+  个引用通过；它是仓库完整性门禁，不是运行期损坏回退。
+- Python 门禁用标准库读取并 `compile()` `scripts/**/*.py`，不导入或执行 ASR
+  脚本的 torch/FastAPI/Faster Whisper 依赖；当前本机 Python 3.12 通过。
+- Electron 冒烟使用系统临时目录的 `--user-data-dir`，从构建产物启动生产实例
+  并通过本机 CDP 检查 renderer、preload/IPC、26 个模型按钮、Pixi/WebGL、
+  当前模型和状态，结束后请求关闭并清理。该边界不包含像素检查、物理输入、
+  OBS 或真实语音故障注入。
+- 该阶段完整门禁为 47 个文件、315/315 项测试通过，模型/Python 检查与生产构建
+  通过，新构建上的隔离 Electron 冒烟通过。CI 工作流已加入这三个步骤，但当前
+  工作区尚未提交，尚无新增步骤的远端运行记录。
+
+真实 Electron 故障注入随后在工作区落地并验证：
+
+- `scripts/electronHarness.ts` 供故障注入脚本复用，统一临时 `--user-data-dir`、
+  生产进程、本机 CDP、有界关闭和目录清理，故障脚本不依赖真实用户目录；
+  `scripts/smoke-electron.ts` 仍保持独立的最小冒烟实现。
+- `fault:electron` 使用本地 mock HTTP 服务在隔离实例中验证：预置跨文件角色
+  错配时启动隔离旧历史并保持新角色；慢 SSE 在清空后实际断开、只发一次
+  `chat:cancelled`、无迟到终态且下一回合可继续；用 64 MiB 合法语音字段放大
+  真实 `writeJsonAtomic()` 写入窗口，并在临时文件存在期间释放完成事件，分别
+  验证保存成功丢弃旧回合且后续读取新配置、保存失败时缓冲 complete 原样放行
+  并保留完整回合；清空后释放的旧 STT 结果不送达、新代际结果正常送达；外部
+  TTS/STT 未被停用或退出误杀。
+- 托管进程场景复制真实 Python 解释器到隔离目录：TTS 运行受控假 `api_v2.py`
+  后退出，STT 运行仓库真实 `scripts/asr_api.py` 并在导入 `torch` stub 时退出；
+  两者约 2.1 秒内进入 error，而非等待启动超时。另一个场景让真实 Python 运行
+  无限挂起的受控 TTS 脚本和 `torch` stub，验证启动中禁用和 TTS/STT 启动超时
+  后对应 PID 退出。运行中服务场景用受控真实 Python HTTP 服务响应探测和音色
+  命令，但忽略 `/control?command=exit`：TTS 停用约 5.02 秒进入 off、STT 在
+  Electron 退出约 5.09 秒后终止，均确认 PID 消失。
+- TTS 启停交错场景发现禁用尚未收敛时立即重新启用会复用旧 `startPromise` 的
+  缺陷；实现将启动 Promise 绑定 `enabledGeneration`，旧代际先收敛后才启动新
+  进程。单元测试覆盖已启动旧进程被终止且新进程存活；真实 Electron 用 800ms
+  延迟探测保持旧任务未收敛，禁用并立即重新启用约 0.95 秒内启动新 PID，最终
+  off 且无错误事件。停止操作在受理时快照待取消的启动 Promise 和
+  AbortController，避免运行中服务停用后立即启用时误等新启动并耗尽退出超时；
+  真实 Electron 该阶段约 2.07 秒完成替换，低于 5 秒退出等待。播放等待超时
+  也已改为发送 `voice:stop` 后拒绝。
+- 端口复用场景让托管 TTS/STT 崩溃后由外部 HTTP 服务接管相同端口；停用、
+  重新启用、STT 转录与 Electron 退出均未向外部服务发送退出请求、未重复拉起
+  托管进程，外部服务保持健康。选择“启动时恢复错配磁盘状态”验证跨文件崩溃
+  后果，不在写入事务中途强杀；写屏障成功/失败覆盖了真实原子写入路径，但不
+  证明任意进程崩溃窗口。托管场景也不代表实际 GPT-SoVITS/Faster Whisper 依赖、
+  权重或 GPU 已加载。
+- 普通环境和 `CI=true` 各实跑一次通过，临时目录无遗留；CI 追加
+  `fault:electron`。当前改动尚未提交，新步骤仍无远端运行记录。
+
+IPC 与媒体权限边界随后也在工作区落地并验证：
+
+- 全部 17 个 `ipc.on` 和 5 个 `ipc.handle` 先校验可信输出窗口主帧；未知
+  sender 或子帧的发送通道直接忽略，调用通道拒绝，且不接触服务 getter 或
+  服务方法。参数解析集中在 `src/main/security/ipcValidation.ts`：ID/动作
+  有界，矩形要求有限数值且宽高非负，布尔值严格为 boolean，音色必须为
+  `VoiceId`，聊天文本上限 32000 字符，STT 音频必须是 1 到 32 MiB 的
+  `Uint8Array`；配置保存增加字符串上限、超时上限和安全整数校验。
+- `src/main/security/rendererPermissions.ts` 只放行可信主帧 audio 请求与
+  audio 检查；video、组合、unknown 或缺失字段均拒绝。`resolveDevRendererUrl`
+  在 `app.isPackaged` 为真时返回 undefined，不将环境变量开发地址视为可信。
+- 新增断言遍历全部通道拒绝未知 sender/子帧并注入非法类型、空/超长 ID、
+  NaN/Infinity/负宽高、非布尔值、继承字段和超限音频；媒体纯函数覆盖 audio
+  放行与拒绝分支。该阶段门禁为 47 个文件、345/345 项测试通过，生产冒烟证明
+  正常 preload/IPC 未被误伤，十类故障注入再次通过。
+- 本轮未重新触发真实麦克风授权；媒体边界仅有自动测试证据。打包态忽略开发
+  URL 也只有纯函数测试，尚未制作安装包实测。
+
+renderer 私有 persona 隔离随后也在工作区落地并验证：
+
+- `src/shared/characterFamilies.ts` 承载 `CharacterFamily`、默认模型和
+  `characterFamilyForModel/Character`；`characterProfiles.ts` 重导出兼容 API，
+  保留 persona、默认音色和音色映射给主进程和测试。`modelCategories.ts`
+  改为只导入 `characterFamilies.ts`，renderer 依赖图因此不再包含
+  `characterPersonas.ts`。
+- `scripts/rendererBundlePrivacy.ts` 从 persona 私有字段收集长度至少 8 的
+  文本标记，`npm run check:bundle` 扫描构建后的 `out/renderer/index.html` 和
+  `assets/**/*.{js,css}`；报告只输出角色、字段、文件和长度。`npm run check`
+  在 build 后串联该门禁，CI 也增加独立步骤。
+- 新增 2 项纯函数测试覆盖标记收集和泄露检测；该阶段完整门禁为 48 个测试文件、
+  347/347 项测试通过，bundle 门禁检查 3 个产物文件、96 条私有 persona 文本
+  全部缺席。生产冒烟和十类故障注入再次通过。
+- 门禁只证明当前构建产物匹配不到这些文本标记，不等同于完整 CSP 或通用内容
+  防泄漏；完整 CSP、偏好模型损坏回退仍待后续处理。
+
+偏好模型同族回退与 Live2D 输入边界随后也在工作区落地并验证：
+
+- `ModelManager.init()` 把启动候选严格限制在当前角色族内，顺序为已持久化
+  偏好、当前角色默认模型、manifest 中同角色族其余模型。偏好模型正常加载时
+  不重复提交；因资源损坏或偏好不在 manifest 而回退时，通过
+  `model:commit` 提交并持久化新模型，保留同一角色会话。若同族所有候选都
+  加载失败或回退提交失败，仍抛错进入 fatal，不跨角色族回退或误清历史。
+- `Live2DRenderer` 只在主按钮 `event.button === 0` 的 `pointerdown` 上启动
+  模型拖动；`resize()` 先把旧绝对坐标夹回当前 viewport，再应用到模型，避免
+  缩小窗口后模型位置留在视口外。
+- 新测试覆盖偏好损坏回退提交、同族全失败不跨族、偏好缺失回退角色默认、
+  回退提交失败、成功偏好不提交，以及位置夹取和右键不启动拖动。该阶段完整门禁
+  为 48 个测试文件、354/354 项测试通过，生产冒烟和十类真实 Electron 故障
+  注入再次通过，临时目录无遗留。
+- 这些证据是 renderer 控制器/渲染器行为与既有生产启动链路验证，没有新增
+  真实损坏模型资源的 Electron GUI 注入，也不替代真实物理右键、拖动和缩放
+  验收。
+
+完整 CSP 随后也在工作区落地并验证：
+
+- 新增 `src/main/security/contentSecurityPolicy.ts`，由 Vite renderer 插件按
+  开发/构建命令注入元标签。生产策略使用 `default-src 'none'`，脚本、样式、
+  字体和连接仅允许 `'self'`，图片允许 `'self' data: blob:`，媒体允许
+  `'self' blob:`，并禁止内联脚本/样式属性、worker、object、frame、base URI
+  和表单提交；开发态仅额外允许 Vite 注入样式和本地 HMR WebSocket。
+- PixiJS 创建 renderer 时要求 `unsafe-eval`。处理后采用官方
+  `@pixi/unsafe-eval@6.5.10` 在构造 `Live2DRenderer` 前安装兼容补丁，而不是
+  在生产 CSP 放行 `'unsafe-eval'`。原有内联基础样式移入 `panel.css`，使生产
+  HTML 可以在不允许内联样式的情况下保持透明全屏布局。
+- `check:bundle` 除隐私扫描外解析构建 HTML 的 CSP 元标签并核对严格生产
+  策略；Electron 生产冒烟同时读取实际策略并注入内联脚本探针，确认脚本未
+  执行。新增 3 项 CSP 策略/实体解析测试和 1 项 Pixi 补丁安装顺序断言，当前
+  完整门禁为 49 个测试文件、358/358 项测试通过；生产构建只保留既有
+  `vendor/live2d.min.js` classic-script warning。
+- Vite 内存开发服务器返回的首页包含预期的放宽策略，不启动 Electron 或读取
+  用户目录。`CI=true npm run smoke:electron` 与 `CI=true npm run
+  fault:electron`（10 个场景）在新构建上通过。CSP 不替代导航锁定、IPC
+  sender/参数校验、媒体权限或打包态 URL 规则。
+
+配置/关系 schema、聊天跨重启与模型回退随后加入真实 Electron 故障注入：
+
+- 隔离实例写入字段类型非法的合法 `config.json`，确认原文件备份为
+  `config.json.corrupt-*`、应用以默认配置启动并提示，下一次合法保存重新生成
+  配置；关系文件分别覆盖根结构损坏和仅单角色记录损坏，确认原文件备份、
+  损坏角色重置、兄弟角色事实仍进入真实 LLM system prompt，并在成功回合后
+  写回净化文件。
+- 聊天场景在真实重启前保留一个成功回合和一个 Provider 失败提问；重启后失败
+  提问仍在展示历史，但下一次 mock Provider payload 只包含完整成功回合和当前
+  提问，不包含失败内容。模型场景用 CDP 阻断 `models/event/model.json` 后
+  刷新生产 renderer，确认偏好从当前角色族内的 `event` 回退到 `casual`，
+  经 `model:commit` 写入配置且保留历史。
+- 模型场景验证的是真实加载请求失败路径，不等同于磁盘模型中畸形 JSON 的解析
+  故障。故障套件扩展至 15 个场景，最新构建以 `CI=true npm run
+  fault:electron` 通过；测试仍不证明真实物理输入、屏幕像素或实际语音依赖。
+
+真实 GPT-SoVITS/Faster Whisper 闭环随后也已在隔离生产 Electron 中验证：
+
+- 新增 `npm run smoke:voice -- --voice <VoiceId>`。脚本使用仓库外临时
+  `--user-data-dir`、本地 mock LLM 和独立 TTS/STT 端口，通过 preload IPC
+  启用语音、触发一笔聊天、捕获主进程投递的 WAV 再调用 `transcribeAudio()`，
+  由真实 Faster Whisper 返回文本。停用 TTS 和关闭 Electron 后分别确认自有
+  TTS/STT PID 退出。
+- 使用固定长句逐套验证若叶睦、千早爱音、白祥、黑祥和墨提斯。五套均返回
+  合法非空 RIFF/WAVE 并完成非空转录，TTS/STT PID 全部退出。黑祥和墨提斯的
+  转录不完整，因此脚本只断言共同锚词 `こんにちは`，不把非空结果外推为逐字
+  准确率。
+- 该链路直接从 TTS WAV 进入 STT，没有经过真实麦克风 `getUserMedia`/
+  `MediaRecorder`，也不评估主观音质、噪声环境、长时间显存/内存稳定性或
+  真实麦克风授权。证据见 `docs/acceptance/2026-12-20-real-voice.md`。
+
+真实默认设备麦克风声学输入随后也已在隔离生产 Electron 中验证：
+
+- 新增 `npm run smoke:microphone -- --voice <VoiceId>`。独立系统播放器从
+  默认扬声器输出同一 `GPTSoVITSProvider` 生成的固定句 WAV；页面合成事件
+  驱动现有麦克风按钮，实际完成权限处理器、`getUserMedia({audio:true})`、
+  48 kHz 单声道设备、非静音 `audio/webm;codecs=opus`、轨道停止、IPC、
+  Faster Whisper 和输入框展示。录音在 `pointerup` 前未停止，TTS/STT PID
+  按停用/退出清理。
+- 为保留生产 AEC/NS/AGC 参数，测试使用独立播放器而不是 Electron 自己的
+  `<audio>`；后者会把应用自身 TTS 当作回声参考并压制到空转录。该决定只
+  影响验收方法，不改变产品音频约束或运行时架构。
+- 这是页面合成输入、合成声源和单机默认设备的一轮通过，不替代物理按键、
+  真人、多设备/拔插、噪声/距离、长时稳定性、主观音质或逐字准确率验收。
+  证据见 `docs/acceptance/2026-12-20-real-microphone.md`。
+
+系统级指针输入随后也已在隔离生产 Electron 中验证：
+
+- 由一次性受控 PowerShell 进程通过 `SetCursorPos`/`mouse_event` 注入 Windows
+  系统光标和按键，CDP 只读取 DOM、模型矩形与面板状态。模型外部为
+  `0x80028`（置顶、分层、`WS_EX_TRANSPARENT`）并命中后台窗口；模型区切为
+  `0x8`（保持置顶、不含透明）并由 Electron 命中。
+- 真实系统右键打开若叶睦面板；系统左键拖动标题栏、将面板从 `420×620` 缩至
+  `320×360`、点击关闭按钮。拖动和缩放的中间位置光标位于面板/模型外时仍为
+  `0x8`、命中 Electron；释放后恢复 `0x80028` 和后台命中。输出窗口矩形始终
+  `0,0,1708,1020`，没有随面板变化而调整大小。
+- 非置顶原生 WinForms 探针窗口在透明区域由 `WindowFromPoint` 命中，并实际
+  收到一次 `MouseDown`，证明 click-through 不只是样式位。结束时无按键残留，
+  Electron、调试端口、临时 user-data、截图和探针均清理。
+- 该证据进入 Windows 输入/系统命中链路，补足 CDP/DOM 的边界；它不是人类
+  手持物理鼠标、触控板或触摸屏验收，也不覆盖多显示器混合 DPI、26 套模型
+  逐一交互或 OBS 输出像素。证据见
+  `docs/acceptance/2026-12-20-system-pointer-input.md`。
+
+26 套模型逐套渲染与首条动作随后也已在隔离生产 Electron 中验证：
+
+- 新增可选 `smoke:models`，逐套点击真实模型按钮，核对唯一运行时
+  `Live2DModel`、有效 `367×459` CSS 包围盒、无 WebGL 丢失和 fatal。
+- 运行时 motions 定义数 `42..107`、expressions 元数据 `18..29` 与每套
+  `model.json` 精确一致；透明页面截图转为 `2562×1530` 设备像素后，角色
+  可见包围盒为 `261..417 × 697..803`，最弱 alpha/opaque/color 指标分别为
+  `130339/127893/58822`，没有空图或单色剪影通过。
+- 26 套现有首条动作均经真实 `.action-buttons` 触发并更新精确动作状态。
+  每套只实播一条动作，696 个 expressions 仅核对了运行时元数据数量和静态
+  引用，未逐条应用做视觉验收；命令不进入默认 `check`/CI，也不替代主观
+  画质、逐帧动作质量或长稳。证据见
+  `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+
+状态与持久化、代码审查中可独立收口的异步生命周期、IPC/媒体边界及 renderer
+私有 persona 隔离、偏好模型同族回退、Live2D 输入边界及完整 CSP 目标均已
+落地。配置与关系记录 schema、聊天跨重启上下文和模型加载请求受阻后的同族
+回退随后也已加入真实 Electron 故障注入，当前套件共 15 个场景，最新构建以
+`CI=true` 验证通过。关系请求仍有窗口外去重边界和瞬时写失败不补偿；模型
+请求阻断不等同于磁盘畸形模型 JSON 解析故障；Win32 系统级指针命中、面板
+交互和 click-through 已验收，人类手持硬件输入仍待验收。实际
+GPT-SoVITS 五套权重、Faster Whisper 模型和 GPU 推理已由真实 Electron
+闭环验证；本机默认设备真实麦克风权限、Opus 录音和声学转写也已完成一轮
+闭环；26 套模型已逐套验证加载、可见渲染、运行时 motions/expressions
+数量和首条动作。真人、多设备/噪声、距离、全部动作/expression 逐条视觉与
+长时间稳定性仍待后续处理。
+每个变更必须把“当前实现”与“目标规则”分开验证；产品发布、OBS 面板隔离和
+后续阶段的优先级仍待明确。

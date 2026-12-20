@@ -51,7 +51,59 @@ npm run prepare:models
 npm run check
 ```
 
-`npm run check` 会依次执行 TypeScript 类型检查、全部 Vitest 测试和 Electron 生产构建。
+`npm run check` 会依次执行 TypeScript 类型检查、模型引用完整性检查、Python
+脚本语法检查、全部 Vitest 测试、Electron 生产构建和 renderer 构建产物隐私
+检查。构建完成后可单独运行：
+
+```powershell
+npm run check:bundle
+npm run smoke:electron
+npm run smoke:models
+npm run fault:electron
+npm run smoke:voice -- --voice 若叶睦
+npm run smoke:microphone -- --voice 若叶睦
+```
+
+`check:bundle` 扫描生产构建的 `out/renderer/index.html`、JS 和 CSS，确认
+角色私有 persona 文本没有进入 renderer bundle，并核对严格生产 CSP。
+`smoke:electron` 在系统临时目录创建隔离 `--user-data-dir`，启动生产构建并通过 CDP
+检查 renderer、preload/IPC、模型清单、Pixi/WebGL 和当前模型状态，随后关闭
+并清理临时目录。`fault:electron` 进一步注入配置与关系 schema 损坏恢复、
+聊天跨重启上下文隔离、模型请求失败同族回退、跨文件角色错配启动、慢 SSE 取消、
+真实原子写屏障成功/失败、旧 STT 代际、外部语音服务存活、真实 Python 解释器
+受控提前退出、启动挂起后禁用/超时时的 PID 退出，以及运行中服务忽略退出命令
+后的强制终止；同时覆盖 TTS 禁用后立即重新启用的启停交错和托管服务崩溃后的
+语音端口复用。它不替代真实物理输入、OBS，也不代表实际 GPT-SoVITS/Faster
+Whisper 依赖、权重或 GPU 环境已验收。
+
+`smoke:models` 在同一个仓库外临时 `--user-data-dir` 的生产 Electron 中逐套
+点击 26 个模型按钮，核对唯一当前 `Live2DModel`、有效包围盒、运行时 motions/
+expressions 数量与各自 `model.json` 一致；再解码透明页面截图，要求彩色的
+非透明角色像素处于合理范围，并逐套点击首条动作确认状态更新。该命令是可选的
+可见桌面 WebGL 验收，不加入默认 `check` 或 CI；它不逐条播放全部动作/表情，
+也不替代物理输入、OBS 输出或长时间稳定性验收。详细结果见
+`docs/acceptance/2026-12-20-model-visual-smoke.md`。
+
+`smoke:voice` 需要本机 GPT-SoVITS 运行时、五套权重、训练参考音频和 GPU。
+它用隔离目录和本机 mock LLM 启动真实生产 Electron，将 GPT-SoVITS 合成并
+播放的 WAV 经 renderer IPC 交给 Faster Whisper 转录，随后确认 TTS/STT
+托管进程退出。2026-12-20 已用同一固定句逐套通过五个音色；它不等同于真实
+麦克风录音、权限和噪声环境验收，也不加入默认 `check` 或 CI。
+
+`smoke:microphone` 还要求本机 Windows 默认扬声器和麦克风。它由独立系统播放器
+输出真实 GPT-SoVITS 固定句，生产 Electron 通过页面合成事件触发现有麦克风
+按钮，实际执行 `getUserMedia({ audio: true })`、`MediaRecorder` Opus、IPC
+和 Faster Whisper，并确认轨道与托管 PID 释放。2026-12-20 已在默认设备上
+通过一次；页面合成输入不等同于真实物理按键，合成声源也不替代真人、噪声/
+多设备或长时间稳定性验收，不加入默认 `check` 或 CI。
+
+2026-12-20 还以一次性隔离 PowerShell/Win32 脚本完成系统级指针验收：在仓库外
+临时 `--user-data-dir` 的生产 Electron 中，`SetCursorPos`/`mouse_event` 经
+Windows 命中测试完成模型右键开面板、标题栏拖动、右下角缩放、关闭和穿透恢复；
+拖动/缩放期间光标位于面板外仍保持拦截，输出窗口矩形始终 `0,0,1708,1020`，
+后台原生 WinForms 探针实际收到一次 click-through 点击。CDP 仅用于读取状态，
+该证据不是人类手持硬件鼠标或触控验收；详见
+`docs/acceptance/2026-12-20-system-pointer-input.md`。
 
 生产构建输出到 `out/`，该目录可随时重新生成，是应用运行资源目录，不是 Windows
 安装包。当前项目没有自动更新和正式 Windows 安装器。
@@ -72,7 +124,13 @@ npm run check
 %APPDATA%\live2d-mutsumi-streaming\config.json
 ```
 
-聊天历史保存在同目录的 `memory.json`。API Key 使用系统安全存储加密，不会以明文写入配置。
+聊天历史保存在同目录的 `memory.json`，文件带有版本和 `characterId` 所有权；
+与当前角色错配的历史会被隔离备份而不会挂载。角色关系记忆保存在
+`relationships.json`。API Key 使用系统安全存储加密，不会以明文写入配置；
+密钥与保存时的 LLM endpoint origin 绑定。仅修改同 origin 下的路径会保留
+密钥；更换为其他 origin 时需要重新输入，旧密钥不会被转发到新地址。
+当前角色、Live2D 模型偏好和音色也由 `config.json` 保存；旧版
+`control-panel.model` 本地键会在启动时清理，不再作为偏好来源。
 
 右键 Live2D 模型打开控制面板，可以拖动标题栏调整位置，并通过右下角手柄调整大小。面板可以配置：
 
@@ -121,13 +179,20 @@ D:\GPT-SOVITS\训练音频
 
 ## 角色与提示词
 
-五个角色的名称、系统提示词和默认音色定义在：
+五个角色的结构化 persona、行为边界和默认音色定义在：
 
 ```text
-src/shared/characterProfiles.ts
+src/shared/characterPersonas.ts
+src/shared/characterTypes.ts
 ```
 
-修改角色性格、语气或回复要求时编辑对应角色的 `systemPrompt`。修改语音参考文本时编辑 `voiceCatalog.ts` 中的 `promptText`。
+最终 System Prompt 由 `src/shared/characterPrompt.ts` 在每次请求时组装；
+当前没有单独的 `systemPrompt` 字符串字段。角色显示名、默认音色和模型家族
+映射的适配导出在 `src/shared/characterProfiles.ts`；renderer 只导入轻量的
+`src/shared/characterFamilies.ts` 做模型分组和图标映射。修改语音参考文本时编辑
+`src/main/voice/voiceCatalog.ts` 中的 `promptText`。静态 persona、动态关系
+事实和最终组装提示词只在主进程提示词链路使用，不会进入 renderer bundle；
+`npm run check:bundle` 会检查构建产物以防共享依赖重新带入私有文本。
 
 ## 热键
 
@@ -181,7 +246,8 @@ resources/      应用图标
 
 ### F1-F4 注册失败
 
-其他程序可能占用了快捷键。关闭冲突程序后重启应用，或使用控制台切换模型。
+其他程序可能占用了快捷键。关闭冲突程序后重启应用；右键模型打开控制面板后
+也可在“角色”页切换模型，当前没有独立控制台窗口。
 
 ### 输出窗口不响应鼠标
 
