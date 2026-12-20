@@ -1,16 +1,19 @@
 import { CHARACTER_PERSONAS } from './characterPersonas'
 import type { CharacterId, CharacterProfile } from './characterTypes'
 import type { VoiceId } from './voice'
+import {
+  characterFamilyForCharacter,
+  characterFamilyForModel
+} from './characterFamilies'
 
 export type { CharacterId, CharacterProfile, RelationshipStage } from './characterTypes'
-export type CharacterFamily = 'mutsumi' | 'anon' | 'sakiko'
+export {
+  DEFAULT_MODEL_FOR_CHARACTER,
+  characterFamilyForCharacter,
+  characterFamilyForModel
+} from './characterFamilies'
+export type { CharacterFamily } from './characterFamilies'
 export const CHARACTER_PROFILES = CHARACTER_PERSONAS
-
-export function characterFamilyForModel(modelId: string): CharacterFamily {
-  if (modelId.startsWith('037_')) return 'anon'
-  if (modelId.startsWith('341_')) return 'sakiko'
-  return 'mutsumi'
-}
 
 export const DEFAULT_VOICE_FOR_CHARACTER = Object.fromEntries(
   Object.entries(CHARACTER_PROFILES).map(([id, profile]) => [id, profile.defaultVoice])
@@ -24,10 +27,17 @@ export function characterForVoice(voiceId: VoiceId): CharacterId {
   return CHARACTER_FOR_VOICE[voiceId]
 }
 
-export function characterForModel(modelId: string): CharacterId {
+export function characterForModel(
+  modelId: string,
+  currentCharacter?: CharacterId
+): CharacterId {
   const family = characterFamilyForModel(modelId)
   if (family === 'anon') return 'anon'
-  if (family === 'sakiko') return 'sakiko-white'
+  if (family === 'sakiko') {
+    return currentCharacter && characterFamilyForCharacter(currentCharacter) === 'sakiko'
+      ? currentCharacter
+      : 'sakiko-white'
+  }
   return 'mutsumi'
 }
 

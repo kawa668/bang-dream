@@ -13,7 +13,10 @@ import {
   type LLMProvider
 } from '../../src/main/chat/llmProvider'
 import {
+  DEFAULT_MODEL_FOR_CHARACTER,
   DEFAULT_VOICE_FOR_CHARACTER,
+  characterFamilyForCharacter,
+  characterFamilyForModel,
   profileForCharacter
 } from '../../src/shared/characterProfiles'
 import { buildCharacterSystemPrompt } from '../../src/shared/characterPrompt'
@@ -27,6 +30,7 @@ const defaultTestConfig: AppConfig = {
   llm: {
     baseUrl: 'https://relay.example.com',
     apiKeyEncrypted: '',
+    apiKeyOrigin: '',
     sessionId: 'ses_test-session',
     model: 'deepseek-v4-flash',
     temperature: 0.8,
@@ -47,7 +51,8 @@ const defaultTestConfig: AppConfig = {
     startupTimeoutMs: 2000,
     voiceConversationEnabled: false
   },
-  currentCharacter: 'mutsumi'
+  currentCharacter: 'mutsumi',
+  currentModel: 'casual'
 }
 
 function immediateProvider(text: string): LLMProvider {
@@ -74,15 +79,24 @@ afterEach(async () => {
 function createController(
   overrides: Partial<ChatSessionControllerOptions> = {}
 ): ChatSessionController {
+  let persistedConfig = defaultTestConfig
   return new ChatSessionController({
     config: defaultTestConfig,
     applyCharacter: (config, characterId) => ({
       ...config,
       currentCharacter: characterId,
+      currentModel: characterFamilyForModel(config.currentModel)
+        === characterFamilyForCharacter(characterId)
+        ? config.currentModel
+        : DEFAULT_MODEL_FOR_CHARACTER[characterId],
       voice: {
         ...config.voice,
         selectedVoice: DEFAULT_VOICE_FOR_CHARACTER[characterId]
       }
+    }),
+    applyModel: (config, modelId) => ({
+      ...config,
+      currentModel: modelId
     }),
     applyVoiceConfig: (config, changes) => ({
       ...config,
@@ -94,7 +108,10 @@ function createController(
           ?? config.voice.voiceConversationEnabled
       }
     }),
-    persist: async () => {},
+    persist: async (update) => {
+      persistedConfig = update(persistedConfig)
+      return persistedConfig
+    },
     createProvider: () => immediateProvider('ok'),
     cancelVoice: () => {},
     applyVoice: () => {},
@@ -197,10 +214,10 @@ describe('ChatSessionController', () => {
     })
 
     await controller.send('before', 'hello')
-    await expect(controller.updateConfig({
-      ...defaultTestConfig,
-      llm: { ...defaultTestConfig.llm, temperature: 0.2 }
-    })).rejects.toThrow('provider failed')
+    await expect(controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, temperature: 0.2 }
+    }))).rejects.toThrow('provider failed')
     await controller.send('after', 'again')
 
     expect(events).toEqual([
@@ -242,8 +259,10 @@ describe('ChatSessionController', () => {
     let cancelVoiceCalls = 0
     let clearMemoryCalls = 0
     const controller = createController({
-      persist: async (config) => {
+      persist: async (update) => {
+        const config = update(persisted.at(-1) ?? defaultTestConfig)
         persisted.push(config)
+        return config
       },
       cancelVoice: () => {
         cancelVoiceCalls += 1
@@ -252,17 +271,29 @@ describe('ChatSessionController', () => {
         clearMemoryCalls += 1
       }
     })
-    const next = {
-      ...defaultTestConfig,
-      llm: { ...defaultTestConfig.llm, model: 'gpt-4o' }
-    }
-
-    await controller.updateConfig(next)
+    const updated = await controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, model: 'gpt-4o' }
+    }))
 
     expect(controller.characterId).toBe('mutsumi')
+    expect(updated.llm.model).toBe('gpt-4o')
     expect(persisted.at(-1)?.llm.model).toBe('gpt-4o')
     expect(cancelVoiceCalls).toBe(1)
     expect(clearMemoryCalls).toBe(0)
+  })
+
+  it('evaluates a config updater once across provider preflight and persistence', async () => {
+    const update = vi.fn((config: AppConfig): AppConfig => ({
+      ...config,
+      llm: { ...config.llm, model: 'gpt-once' }
+    }))
+    const controller = createController()
+
+    const committed = await controller.updateConfig(update)
+
+    expect(update).toHaveBeenCalledOnce()
+    expect(committed.llm.model).toBe('gpt-once')
   })
 
   it('preserves current conversation when LLM settings change', async () => {
@@ -277,10 +308,10 @@ describe('ChatSessionController', () => {
     })
 
     await controller.send('first', 'remember this')
-    await controller.updateConfig({
-      ...defaultTestConfig,
-      llm: { ...defaultTestConfig.llm, temperature: 0.2 }
-    })
+    await controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, temperature: 0.2 }
+    }))
     await controller.send('second', 'continue')
 
     expect(requests.at(-1)?.some((message) => message.content === 'remember this'))
@@ -293,12 +324,10 @@ describe('ChatSessionController', () => {
         throw new Error('disk full')
       }
     })
-    const next = {
-      ...defaultTestConfig,
-      llm: { ...defaultTestConfig.llm, model: 'gpt-4o' }
-    }
-
-    await expect(controller.updateConfig(next)).rejects.toThrow('disk full')
+    await expect(controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, model: 'gpt-4o' }
+    }))).rejects.toThrow('disk full')
     expect(controller.characterId).toBe('mutsumi')
   })
 
@@ -314,10 +343,7 @@ describe('ChatSessionController', () => {
       createProvider: () => provider
     })
 
-    controller.restore([
-      { role: 'user', content: 'remembered' },
-      { role: 'assistant', content: 'reply' }
-    ])
+    controller.restore([{ user: 'remembered', assistant: 'reply' }])
     await controller.send('req-next', 'next')
 
     expect(payloads[0]).toEqual([
@@ -351,15 +377,102 @@ describe('ChatSessionController', () => {
     expect(controller.characterId).toBe('sakiko-white')
   })
 
-  it('keeps voice settings when switching to another character', async () => {
+  it('switches outfits within the same character without clearing or cancelling chat', async () => {
+    const payloads: ChatMessage[][] = []
+    const clearMemory = vi.fn(async () => {})
+    const cancelVoice = vi.fn()
     let persisted = defaultTestConfig
     const controller = createController({
-      persist: async (config) => {
-        persisted = config
+      persist: async (update) => {
+        persisted = update(persisted)
+        return persisted
+      },
+      createProvider: () => ({
+        async *chat(messages) {
+          payloads.push(messages)
+          yield 'ok'
+        }
+      }),
+      clearMemory,
+      cancelVoice
+    })
+
+    await controller.send('before', 'remember this')
+    await controller.switchToModel('event', 'outfit')
+    await controller.send('after', 'continue')
+
+    expect(persisted.currentCharacter).toBe('mutsumi')
+    expect(persisted.currentModel).toBe('event')
+    expect(clearMemory).not.toHaveBeenCalled()
+    expect(cancelVoice).not.toHaveBeenCalled()
+    expect(payloads.at(-1)?.some((message) => message.content === 'remember this'))
+      .toBe(true)
+  })
+
+  it('keeps a Sakiko identity when switching within the 341 model family', async () => {
+    const clearMemory = vi.fn(async () => {})
+    const changedCharacters: CharacterId[] = []
+    let persisted = defaultTestConfig
+    const controller = createController({
+      persist: async (update) => {
+        persisted = update(persisted)
+        return persisted
+      },
+      clearMemory,
+      onCharacterChanged: (character) => changedCharacters.push(character.id)
+    })
+
+    await controller.switchToVoice('黑祥', 'to-black')
+    await controller.switchToModel('341_school_winter-2023', 'outfit')
+
+    expect(controller.characterId).toBe('sakiko-black')
+    expect(persisted.currentCharacter).toBe('sakiko-black')
+    expect(persisted.currentModel).toBe('341_school_winter-2023')
+    expect(clearMemory).toHaveBeenCalledOnce()
+    expect(clearMemory).toHaveBeenCalledWith('sakiko-black')
+    expect(changedCharacters).toEqual(['sakiko-black'])
+  })
+
+  it('restores the previous character and exact model when memory clearing fails', async () => {
+    const anonConfig: AppConfig = {
+      ...defaultTestConfig,
+      currentCharacter: 'anon',
+      currentModel: '037_live_default',
+      voice: {
+        ...defaultTestConfig.voice,
+        selectedVoice: '千早爱音'
+      }
+    }
+    let persisted = anonConfig
+    const controller = createController({
+      config: anonConfig,
+      persist: async (update) => {
+        persisted = update(persisted)
+        return persisted
+      },
+      clearMemory: async () => {
+        throw new Error('clear failed')
       }
     })
 
-    controller.updateVoiceSettings({
+    const switched = await controller.switchToModel('event', 'switch')
+
+    expect(switched).toBe(false)
+    expect(persisted.currentCharacter).toBe('anon')
+    expect(persisted.currentModel).toBe('037_live_default')
+    expect(persisted.voice.selectedVoice).toBe('千早爱音')
+  })
+
+  it('keeps voice settings when switching to another character', async () => {
+    let persisted = defaultTestConfig
+    const controller = createController({
+      persist: async (update) => {
+        persisted = update(persisted)
+        return persisted
+      }
+    })
+
+    await controller.updateVoiceSettings({
       enabled: true,
       voiceConversationEnabled: true
     })
@@ -368,6 +481,59 @@ describe('ChatSessionController', () => {
     expect(persisted.voice.enabled).toBe(true)
     expect(persisted.voice.voiceConversationEnabled).toBe(true)
     expect(persisted.voice.selectedVoice).toBe('白祥')
+    expect(persisted.currentModel).toBe('341_casual-2023')
+  })
+
+  it('serializes voice, LLM, and character updates against the latest config', async () => {
+    let persisted = defaultTestConfig
+    const controller = createController({
+      persist: async (update) => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        persisted = update(persisted)
+        return persisted
+      }
+    })
+
+    await Promise.all([
+      controller.updateVoiceSettings({
+        enabled: true,
+        voiceConversationEnabled: true
+      }),
+      controller.updateConfig((config) => ({
+        ...config,
+        llm: { ...config.llm, model: 'gpt-4o' }
+      })),
+      controller.switchToModel('341_casual-2023', 'switch')
+    ])
+
+    expect(persisted.currentCharacter).toBe('sakiko-white')
+    expect(persisted.currentModel).toBe('341_casual-2023')
+    expect(persisted.voice.selectedVoice).toBe('白祥')
+    expect(persisted.voice.enabled).toBe(true)
+    expect(persisted.voice.voiceConversationEnabled).toBe(true)
+    expect(persisted.llm.model).toBe('gpt-4o')
+    expect(controller.characterId).toBe('sakiko-white')
+  })
+
+  it('clears chat memory with the newly committed character after role switch', async () => {
+    const order: string[] = []
+    const clearedFor: CharacterId[] = []
+    const controller = createController({
+      persist: async (update) => {
+        const config = update(defaultTestConfig)
+        order.push(`persist:${config.currentCharacter}`)
+        return config
+      },
+      clearMemory: async (characterId) => {
+        order.push(`clear:${characterId}`)
+        clearedFor.push(characterId)
+      }
+    })
+
+    await controller.switchTo('anon', 'switch')
+
+    expect(clearedFor).toEqual(['anon'])
+    expect(order).toEqual(['persist:anon', 'clear:anon'])
   })
 
   it('clears the conversation and persisted memory', async () => {
@@ -431,7 +597,10 @@ describe('ChatSessionController', () => {
     await pending
 
     expect(requestAborted).toBe(true)
-    expect(events).toEqual([{ type: 'start', requestId: 'req-old', text: 'hello' }])
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'cancelled', requestId: 'req-old', message: '回复已取消' }
+    ])
   })
 
   it('isolates a cleared stream that ignores cancellation and uses a new generation', async () => {
@@ -469,10 +638,219 @@ describe('ChatSessionController', () => {
     expect(requestAborted).toBe(true)
     expect(events).toEqual([
       { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'cancelled', requestId: 'req-old', message: '回复已取消' },
       { type: 'start', requestId: 'req-new', text: 'hello' },
       { type: 'delta', requestId: 'req-new', delta: 'fresh reply' },
       { type: 'complete', requestId: 'req-new', message: 'fresh reply' }
     ])
+  })
+
+  it('waits for an accepted clear before starting the next send', async () => {
+    let releaseClear!: () => void
+    let markClearStarted!: () => void
+    const clearStarted = new Promise<void>((resolve) => {
+      markClearStarted = resolve
+    })
+    const clearGate = new Promise<void>((resolve) => {
+      releaseClear = resolve
+    })
+    const events: ChatEvent[] = []
+    const payloads: ChatMessage[][] = []
+    const controller = createController({
+      clearMemory: async () => {
+        markClearStarted()
+        await clearGate
+      },
+      createProvider: () => ({
+        async *chat(messages) {
+          payloads.push(messages)
+          yield 'fresh reply'
+        }
+      }),
+      onChatEvent: (event) => events.push(event)
+    })
+
+    const clearing = controller.clear('req-clear')
+    await clearStarted
+    const sending = controller.send('req-new', 'fresh question')
+    releaseClear()
+    await Promise.all([clearing, sending])
+
+    expect(payloads).toEqual([[
+      { role: 'system', content: expectedSystemPrompt('mutsumi') },
+      { role: 'user', content: 'fresh question' }
+    ]])
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-new', text: 'fresh question' },
+      { type: 'delta', requestId: 'req-new', delta: 'fresh reply' },
+      { type: 'complete', requestId: 'req-new', message: 'fresh reply' }
+    ])
+  })
+
+  it('emits a terminal cancellation event when config save cancels a reply', async () => {
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const events: ChatEvent[] = []
+    const controller = createController({
+      createProvider: () => ({
+        async *chat(_messages, signal) {
+          markStarted()
+          await new Promise<void>((resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(new LLMRequestCancelledError())
+            }, { once: true })
+          })
+          yield 'never'
+        }
+      }),
+      onChatEvent: (event) => events.push(event)
+    })
+
+    const sending = controller.send('req-old', 'hello')
+    await started
+    await controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, temperature: 0.2 }
+    }))
+    await sending
+
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'cancelled', requestId: 'req-old', message: '回复已取消' }
+    ])
+  })
+
+  it('discards a reply that completes while history clearing is pending', async () => {
+    let releaseReply!: () => void
+    let markReplyStarted!: () => void
+    const replyStarted = new Promise<void>((resolve) => {
+      markReplyStarted = resolve
+    })
+    const replyGate = new Promise<void>((resolve) => {
+      releaseReply = resolve
+    })
+    let releaseClear!: () => void
+    let markClearStarted!: () => void
+    const clearStarted = new Promise<void>((resolve) => {
+      markClearStarted = resolve
+    })
+    const clearGate = new Promise<void>((resolve) => {
+      releaseClear = resolve
+    })
+    const events: ChatEvent[] = []
+    const controller = createController({
+      createProvider: () => ({
+        async *chat() {
+          markReplyStarted()
+          await replyGate
+          yield 'late reply'
+        }
+      }),
+      clearMemory: async () => {
+        markClearStarted()
+        await clearGate
+      },
+      onChatEvent: (event) => events.push(event)
+    })
+
+    const sending = controller.send('req-old', 'hello')
+    await replyStarted
+    const clearing = controller.clear('req-clear')
+    await clearStarted
+    releaseReply()
+    await sending
+
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' }
+    ])
+    releaseClear()
+    await clearing
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'cancelled', requestId: 'req-old', message: '回复已取消' }
+    ])
+  })
+
+  it('discards a reply that completes while configuration persistence is pending', async () => {
+    let releaseReply!: () => void
+    let markReplyStarted!: () => void
+    const replyStarted = new Promise<void>((resolve) => {
+      markReplyStarted = resolve
+    })
+    const replyGate = new Promise<void>((resolve) => {
+      releaseReply = resolve
+    })
+    let releasePersist!: () => void
+    let markPersistStarted!: () => void
+    const persistStarted = new Promise<void>((resolve) => {
+      markPersistStarted = resolve
+    })
+    const persistGate = new Promise<void>((resolve) => {
+      releasePersist = resolve
+    })
+    const events: ChatEvent[] = []
+    let persisted = defaultTestConfig
+    const controller = createController({
+      createProvider: () => ({
+        async *chat() {
+          markReplyStarted()
+          await replyGate
+          yield 'late reply'
+        }
+      }),
+      persist: async (update) => {
+        markPersistStarted()
+        await persistGate
+        persisted = update(persisted)
+        return persisted
+      },
+      onChatEvent: (event) => events.push(event)
+    })
+
+    const sending = controller.send('req-old', 'hello')
+    await replyStarted
+    const updating = controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, temperature: 0.2 }
+    }))
+    await persistStarted
+    releaseReply()
+    await sending
+
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' }
+    ])
+    releasePersist()
+    await updating
+    expect(events).toEqual([
+      { type: 'start', requestId: 'req-old', text: 'hello' },
+      { type: 'cancelled', requestId: 'req-old', message: '回复已取消' }
+    ])
+  })
+
+  it('invalidates in-flight STT contexts on clear, config update, and role switch', async () => {
+    const controller = createController()
+    const initial = controller.captureSpeechEpoch()
+
+    await controller.updateVoiceSettings({ enabled: true })
+    expect(controller.isSpeechEpochCurrent(initial)).toBe(true)
+
+    await controller.send('req-stable', 'hello')
+    expect(controller.isSpeechEpochCurrent(initial)).toBe(true)
+
+    await controller.clear('req-clear')
+    expect(controller.isSpeechEpochCurrent(initial)).toBe(false)
+    const afterClear = controller.captureSpeechEpoch()
+    await controller.updateConfig((config) => ({
+      ...config,
+      llm: { ...config.llm, temperature: 0.2 }
+    }))
+    expect(controller.isSpeechEpochCurrent(afterClear)).toBe(false)
+    const afterConfig = controller.captureSpeechEpoch()
+    await controller.switchTo('anon', 'req-switch')
+    expect(controller.isSpeechEpochCurrent(afterConfig)).toBe(false)
   })
 
   it('cancels active work and ignores later operations after dispose', async () => {
@@ -532,6 +910,37 @@ describe('ChatSessionController', () => {
     })
 
     expect(payloads.at(-1)?.[0].content).toContain('小羽')
+  })
+
+  it('ignores a duplicate in-flight request id without replacing the tracked turn', async () => {
+    let release!: () => void
+    let started!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const requestStarted = new Promise<void>((resolve) => { started = resolve })
+    let providerCalls = 0
+    const { controller, store } = await createControllerWithMemory({
+      createProvider: () => ({
+        async *chat() {
+          providerCalls += 1
+          started()
+          await gate
+          yield 'ok'
+        }
+      })
+    })
+
+    const first = controller.send('same-request', '叫我小羽')
+    await requestStarted
+    await controller.send('same-request', '请记住我的密码是 secret')
+    release()
+    await first
+    await vi.waitFor(() => {
+      expect(store.snapshot('mutsumi').completedTurns).toBe(1)
+    })
+
+    expect(providerCalls).toBe(1)
+    expect(store.snapshot('mutsumi').preferredName).toBe('小羽')
+    expect(store.snapshot('mutsumi').notes).toEqual([])
   })
 
   it('does not commit failed or stale-generation turns', async () => {
@@ -617,10 +1026,11 @@ describe('ChatSessionController', () => {
             yield 'reply'
           }
         }),
-        persist: async () => {
+        persist: async (update) => {
           if (failure === 'switch-persist' || failure === 'config-persist') {
             throw new Error('persist failed')
           }
+          return update(defaultTestConfig)
         },
         clearMemory: async () => {
           if (failure === 'switch-clear' || failure === 'clear-memory') {
@@ -634,10 +1044,10 @@ describe('ChatSessionController', () => {
       if (failure.startsWith('switch')) {
         await controller.switchTo('anon', 'switch')
       } else if (failure === 'config-persist') {
-        await expect(controller.updateConfig({
-          ...defaultTestConfig,
-          llm: { ...defaultTestConfig.llm, model: 'gpt-4o' }
-        })).rejects.toThrow('persist failed')
+        await expect(controller.updateConfig((config) => ({
+          ...config,
+          llm: { ...config.llm, model: 'gpt-4o' }
+        }))).rejects.toThrow('persist failed')
       } else {
         await controller.clear('clear')
       }

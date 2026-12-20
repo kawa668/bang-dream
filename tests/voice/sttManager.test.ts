@@ -74,7 +74,8 @@ function createManager(
   provider: FakeProvider,
   launcher: FakeLauncher,
   timeoutMs = 2000,
-  transcriptionTimeoutMs = 120000
+  transcriptionTimeoutMs = 120000,
+  shutdownTimeoutMs = 20
 ) {
   const states: SttStateMessage[] = []
   const results: Array<{ requestId: string; text: string }> = []
@@ -90,7 +91,8 @@ function createManager(
     provider,
     onState: (message) => states.push(message),
     onResult: (requestId, text) => results.push({ requestId, text }),
-    pollIntervalMs: 1
+    pollIntervalMs: 1,
+    shutdownTimeoutMs
   })
   return { manager, states, results }
 }
@@ -201,5 +203,61 @@ describe('STTManager', () => {
 
     expect(provider.exitCalls).toBe(1)
     expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('keeps ownership of a launched service across later readiness probes', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false, true, true]
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher)
+
+    await manager.transcribe(new Uint8Array([1]), 'first')
+    await manager.transcribe(new Uint8Array([2]), 'second')
+    await manager.dispose()
+
+    expect(launcher.launchCalls).toBe(1)
+    expect(provider.exitCalls).toBe(1)
+    expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('cancels startup polling promptly when disposed', async () => {
+    const provider = new FakeProvider()
+    provider.probeReady = vi.fn(async () => false)
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher, 1000, 120000, 20)
+
+    const pending = manager.transcribe(new Uint8Array([1]), 'startup')
+    await vi.waitFor(() => expect(launcher.launchCalls).toBe(1))
+    const startedAt = Date.now()
+    await manager.dispose()
+
+    expect(Date.now() - startedAt).toBeLessThan(500)
+    await expect(pending).resolves.toBe('')
+    expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('restarts an exited managed service before the next transcription', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false, true, false, true]
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher)
+
+    await manager.transcribe(new Uint8Array([1]), 'first')
+    if (launcher.processes[0]) launcher.processes[0].exited = true
+    await manager.transcribe(new Uint8Array([2]), 'second')
+
+    expect(launcher.launchCalls).toBe(2)
+  })
+
+  it('does not stop a service it did not launch', async () => {
+    const provider = new FakeProvider()
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher)
+
+    await manager.transcribe(new Uint8Array([1]), 'external')
+    await manager.dispose()
+
+    expect(launcher.launchCalls).toBe(0)
+    expect(provider.exitCalls).toBe(0)
   })
 })

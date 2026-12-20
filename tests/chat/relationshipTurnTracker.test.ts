@@ -47,7 +47,7 @@ describe('relationship turn tracker', () => {
     expect(store.snapshot('mutsumi')).toMatchObject({
       completedTurns: 1,
       preferredName: '小羽',
-      lastCompletedRequestId: 'req-1'
+      completedRequestIds: ['req-1']
     })
     expect(errors).toEqual([])
   })
@@ -79,6 +79,36 @@ describe('relationship turn tracker', () => {
     await tracker.waitForIdle()
 
     expect(store.snapshot('mutsumi').completedTurns).toBe(0)
+  })
+
+  it('does not overwrite a pending turn when the same request id begins again', async () => {
+    const store = new RelationshipMemoryStore(file)
+    await store.load()
+    const tracker = new RelationshipTurnTracker(store, {
+      isCurrent: () => true,
+      onError: () => {}
+    })
+
+    expect(tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'same',
+      userText: '叫我小羽'
+    })).toBe(true)
+    expect(tracker.begin({
+      characterId: 'mutsumi',
+      generation: 0,
+      requestId: 'same',
+      userText: '请记住我的密码是 secret'
+    })).toBe(false)
+    tracker.complete('same')
+    await tracker.waitForIdle()
+
+    expect(store.snapshot('mutsumi')).toMatchObject({
+      completedTurns: 1,
+      preferredName: '小羽',
+      completedRequestIds: ['same']
+    })
   })
 
   it('waitForIdle covers chained writes', async () => {

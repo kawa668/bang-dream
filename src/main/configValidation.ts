@@ -1,5 +1,10 @@
 import type { LLMSettingsSave } from '../shared/chat'
 
+const MAX_BASE_URL_LENGTH = 2048
+const MAX_MODEL_LENGTH = 256
+const MAX_API_KEY_LENGTH = 8192
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 export function validateLLMSettingsSave(value: unknown): LLMSettingsSave {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('配置格式无效')
@@ -17,6 +22,10 @@ export function validateLLMSettingsSave(value: unknown): LLMSettingsSave {
   const temperature = source.temperature
   const timeoutMs = source.timeoutMs
   const maxHistory = source.maxHistory
+
+  if (baseUrl.length > MAX_BASE_URL_LENGTH) throw new Error('baseUrl 过长')
+  if (model.length > MAX_MODEL_LENGTH) throw new Error('model 过长')
+  if (apiKey.length > MAX_API_KEY_LENGTH) throw new Error('apiKey 过长')
 
   let parsedUrl: URL
   try {
@@ -38,14 +47,15 @@ export function validateLLMSettingsSave(value: unknown): LLMSettingsSave {
   }
   if (
     typeof timeoutMs !== 'number'
-    || !Number.isInteger(timeoutMs)
+    || !Number.isSafeInteger(timeoutMs)
     || timeoutMs < 1000
+    || timeoutMs > MAX_TIMEOUT_MS
   ) {
-    throw new Error('timeoutMs 必须是不小于 1000 的整数')
+    throw new Error('timeoutMs 必须是 1000 到 2147483647 之间的整数')
   }
   if (
     typeof maxHistory !== 'number'
-    || !Number.isInteger(maxHistory)
+    || !Number.isSafeInteger(maxHistory)
     || maxHistory < 1
   ) {
     throw new Error('maxHistory 必须是不小于 1 的整数')

@@ -1,5 +1,6 @@
 import type { VoiceId } from './voice'
 import type { CharacterId } from './characterProfiles'
+import type { OutfitId } from './types'
 
 export type ChatRole = 'system' | 'user' | 'assistant'
 
@@ -11,6 +12,7 @@ export interface ChatMessage {
 export interface LLMConfig {
   baseUrl: string
   apiKeyEncrypted: string
+  apiKeyOrigin: string
   sessionId: string
   model: string
   temperature: number
@@ -37,6 +39,7 @@ export interface AppConfig {
   llm: LLMConfig
   voice: VoiceConfig
   currentCharacter: CharacterId
+  currentModel: OutfitId
 }
 
 export interface LLMSettingsView {
@@ -44,11 +47,18 @@ export interface LLMSettingsView {
   model: string
   characterId: CharacterId
   characterName: string
+  currentModel: OutfitId
   temperature: number
   timeoutMs: number
   maxHistory: number
   hasApiKey: boolean
   apiKeyError?: string
+}
+
+export interface ModelSwitchResult {
+  model: OutfitId
+  characterId: CharacterId
+  characterName: string
 }
 
 export interface LLMSettingsSave {
@@ -64,6 +74,11 @@ export interface ChatHistoryEntry {
   role: 'user' | 'assistant'
   content: string
   createdAt: number
+}
+
+export interface ChatTurn {
+  user: string
+  assistant: string
 }
 
 export function selectRecentChatHistory(

@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   addChild: vi.fn(),
-  resize: vi.fn()
+  resize: vi.fn(),
+  installUnsafeEval: vi.fn()
 }))
 
 vi.mock('pixi.js', () => ({
+  ShaderSystem: { name: 'ShaderSystem' },
   Application: class {
     stage = { addChild: mocks.addChild }
     renderer = { resize: mocks.resize }
@@ -16,12 +18,19 @@ vi.mock('pixi.js', () => ({
   }
 }))
 
+vi.mock('@pixi/unsafe-eval', () => ({
+  install: mocks.installUnsafeEval
+}))
+
 vi.mock('pixi-live2d-display/cubism2', () => ({
   Live2DModel: { from: mocks.from },
   MotionPriority: { FORCE: 3 }
 }))
 
-import { Live2DRenderer } from '../../src/renderer/src/live2d'
+import {
+  clampModelPosition,
+  Live2DRenderer
+} from '../../src/renderer/src/live2d'
 
 function createModel() {
   return {
@@ -49,6 +58,12 @@ describe('Live2DRenderer', () => {
     vi.stubGlobal('api', { reportModelBounds: vi.fn() })
   })
 
+  it('installs the PixiJS CSP compatibility patch before renderer creation', () => {
+    expect(mocks.installUnsafeEval).toHaveBeenCalledWith({
+      ShaderSystem: { name: 'ShaderSystem' }
+    })
+  })
+
   it('does not mount a superseded model that finishes loading later', async () => {
     const olderModel = createModel()
     const latestModel = createModel()
@@ -72,5 +87,50 @@ describe('Live2DRenderer', () => {
     expect(mocks.addChild).toHaveBeenCalledTimes(1)
     expect(mocks.addChild).toHaveBeenCalledWith(latestModel)
     expect(olderModel.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('clamps saved positions into the current viewport', () => {
+    expect(clampModelPosition(
+      { x: -120, y: 900 },
+      { width: 800, height: 600 }
+    )).toEqual({ x: 0, y: 600 })
+    expect(clampModelPosition(
+      { x: 240, y: 180 },
+      { width: 800, height: 600 }
+    )).toEqual({ x: 240, y: 180 })
+  })
+
+  it('starts model dragging only from the primary pointer button', async () => {
+    const reportDragging = vi.fn()
+    vi.stubGlobal('api', {
+      reportModelBounds: vi.fn(),
+      reportDragging
+    })
+    const model = createModel()
+    mocks.from.mockResolvedValueOnce(model)
+    const canvas = document.createElement('canvas')
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: vi.fn()
+    })
+    const renderer = new Live2DRenderer(canvas)
+    await renderer.load('models/casual/model.json')
+    reportDragging.mockClear()
+
+    canvas.dispatchEvent(new MouseEvent('pointerdown', {
+      bubbles: true,
+      button: 2,
+      clientX: 50,
+      clientY: 50
+    }))
+    expect(reportDragging).not.toHaveBeenCalled()
+
+    canvas.dispatchEvent(new MouseEvent('pointerdown', {
+      bubbles: true,
+      button: 0,
+      clientX: 50,
+      clientY: 50
+    }))
+    expect(reportDragging).toHaveBeenCalledWith(true)
   })
 })

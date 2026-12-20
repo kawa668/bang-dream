@@ -1,8 +1,21 @@
 import * as PIXI from 'pixi.js'
 import { Live2DModel, MotionPriority } from 'pixi-live2d-display/cubism2'
+import { install as installUnsafeEval } from '@pixi/unsafe-eval'
+
+installUnsafeEval({ ShaderSystem: PIXI.ShaderSystem })
 
 declare global {
   interface Window { PIXI: typeof PIXI }
+}
+
+export function clampModelPosition(
+  position: { x: number; y: number },
+  viewport: { width: number; height: number }
+): { x: number; y: number } {
+  return {
+    x: Math.min(Math.max(position.x, 0), Math.max(viewport.width, 0)),
+    y: Math.min(Math.max(position.y, 0), Math.max(viewport.height, 0))
+  }
 }
 
 export class Live2DRenderer {
@@ -127,7 +140,7 @@ export class Live2DRenderer {
   }
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (!this.model) return
+    if (!this.model || event.button !== 0) return
     const point = this.toCanvasPoint(event)
     const inside = this.isInsideModel(point)
     if (!inside) return
@@ -170,7 +183,11 @@ export class Live2DRenderer {
       const targetHeight = Math.min(height * 0.45, 700)
       const scale = Math.min(width / Math.max(bounds.width, 1), targetHeight / Math.max(bounds.height, 1))
       this.model.scale.set(scale)
-      this.model.position.set(this.position?.x ?? width / 2, this.position?.y ?? height / 2)
+      this.position = clampModelPosition(
+        this.position ?? { x: width / 2, y: height / 2 },
+        { width, height }
+      )
+      this.model.position.set(this.position.x, this.position.y)
       this.reportBounds()
     }
   }

@@ -3,7 +3,10 @@ import {
   extractRelationshipCandidate,
   mergeRelationshipCandidate
 } from '../../src/main/chat/relationshipExtraction'
-import { createEmptyRelationshipMemory } from '../../src/shared/relationshipMemory'
+import {
+  COMPLETED_REQUEST_ID_LIMIT,
+  createEmptyRelationshipMemory
+} from '../../src/shared/relationshipMemory'
 
 describe('relationship extraction', () => {
   it('extracts explicit names, preferences and requested notes only', () => {
@@ -62,7 +65,7 @@ describe('relationship extraction', () => {
     }, 'req-1', 100)
     expect(merged.likes).toEqual(['吉他'])
     expect(merged.completedTurns).toBe(1)
-    expect(merged.lastCompletedRequestId).toBe('req-1')
+    expect(merged.completedRequestIds).toEqual(['req-1'])
     expect(merged.updatedAt).toBe(100)
   })
 
@@ -82,6 +85,34 @@ describe('relationship extraction', () => {
     expect(merged.dislikes[0]).toBe('旧忌讳-1')
     expect(merged.notes[0]).toBe('旧记录-1')
     expect(extractRelationshipCandidate(`请记住${'x'.repeat(121)}`).notes).toEqual([])
+  })
+
+  it('keeps a bounded request-id window and leaves a remembered request unchanged', () => {
+    let memory = createEmptyRelationshipMemory()
+    for (let index = 0; index <= COMPLETED_REQUEST_ID_LIMIT; index += 1) {
+      memory = mergeRelationshipCandidate(
+        memory,
+        { likes: [], dislikes: [], notes: [] },
+        `req-${index}`,
+        index
+      )
+    }
+
+    expect(memory.completedTurns).toBe(COMPLETED_REQUEST_ID_LIMIT + 1)
+    expect(memory.completedRequestIds).toHaveLength(COMPLETED_REQUEST_ID_LIMIT)
+    expect(memory.completedRequestIds).not.toContain('req-0')
+    expect(memory.completedRequestIds[0]).toBe('req-1')
+    expect(memory.completedRequestIds.at(-1))
+      .toBe(`req-${COMPLETED_REQUEST_ID_LIMIT}`)
+
+    const before = structuredClone(memory)
+    const duplicate = mergeRelationshipCandidate(
+      memory,
+      { likes: ['不应写入'], dislikes: [], notes: [] },
+      `req-${COMPLETED_REQUEST_ID_LIMIT}`,
+      999
+    )
+    expect(duplicate).toEqual(before)
   })
 
   it('rejects sensitive direct candidate values at the merge boundary', () => {

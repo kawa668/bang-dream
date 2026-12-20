@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { TTSManager } from '../../src/main/voice/ttsManager'
 import { buildVoiceCatalog } from '../../src/main/voice/voiceCatalog'
 import type { GptSoVITSProcess, TextToSpeechProvider, VoiceProcessLauncher, VoiceProfile } from '../../src/main/voice/interfaces'
@@ -90,7 +90,9 @@ function createManager(
   launcher: FakeLauncher,
   config = voiceConfig,
   stopPlayback = () => {},
-  voiceFileExists: (path: string) => boolean = () => true
+  voiceFileExists: (path: string) => boolean = () => true,
+  playImpl?: (requestId: string) => Promise<void>,
+  shutdownTimeoutMs = 20
 ) {
   const states: VoiceStateMessage[] = []
   const persisted: Array<{
@@ -108,10 +110,12 @@ function createManager(
     onState: (message) => states.push(message),
     play: async (requestId) => {
       played.push(requestId)
+      if (playImpl) await playImpl(requestId)
     },
     stopPlayback,
     voiceFileExists,
-    pollIntervalMs: 1
+    pollIntervalMs: 1,
+    shutdownTimeoutMs
   })
   return { manager, states, persisted, played }
 }
@@ -168,6 +172,147 @@ describe('TTSManager', () => {
 
     expect(provider.exitCalls).toBe(1)
     expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('keeps ownership of a launched service across later readiness probes', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false, true, true]
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher)
+
+    await manager.setEnabled(true)
+    await manager.speak('你好', 'req-1')
+    await manager.setEnabled(false)
+
+    expect(launcher.launchCalls).toBe(1)
+    expect(provider.exitCalls).toBe(1)
+    expect(launcher.processes[0]?.killed).toBe(true)
+  })
+
+  it('cancels an in-flight start when voice is disabled', async () => {
+    const provider = new FakeProvider()
+    provider.probeReady = vi.fn(async () => false)
+    const launcher = new FakeLauncher()
+    const { manager, states } = createManager(provider, launcher)
+
+    const enabling = manager.setEnabled(true)
+    await vi.waitFor(() => expect(launcher.launchCalls).toBe(1))
+    const disabling = manager.setEnabled(false)
+    await Promise.all([enabling, disabling])
+
+    expect(launcher.processes[0]?.killed).toBe(true)
+    expect(states.at(-1)?.state.runtimeState).toBe('off')
+  })
+
+  it('starts a fresh process when enabled again before disable settles', async () => {
+    const provider = new FakeProvider()
+    provider.probeReady = vi.fn(async () => launcher.launchCalls >= 2)
+    const launcher = new FakeLauncher()
+    const { manager, states } = createManager(provider, launcher)
+
+    const enabling = manager.setEnabled(true, 'tts-enable')
+    await vi.waitFor(() => expect(launcher.launchCalls).toBe(1))
+    const disabling = manager.setEnabled(false, 'tts-disable')
+    const reenabling = manager.setEnabled(true, 'tts-reenable')
+    await Promise.all([enabling, disabling, reenabling])
+
+    expect(launcher.launchCalls).toBe(2)
+    expect(launcher.processes[0]?.killed).toBe(true)
+    expect(launcher.processes[1]?.killed).toBe(false)
+    const reenableStates = states.filter((message) => message.requestId === 'tts-reenable')
+    expect(reenableStates.at(-1)?.state.runtimeState).toBe('idle')
+    expect(reenableStates.some((message) => message.state.runtimeState === 'error')).toBe(false)
+  })
+
+  it('does not wait for the shutdown timeout when re-enabled during an active stop', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false, true, false, true]
+    const launcher = new FakeLauncher()
+    const { manager, states } = createManager(
+      provider,
+      launcher,
+      voiceConfig,
+      () => {},
+      () => true,
+      undefined,
+      500
+    )
+
+    await manager.setEnabled(true)
+    const startedAt = Date.now()
+    const disabling = manager.setEnabled(false, 'tts-active-disable')
+    const reenabling = manager.setEnabled(true, 'tts-active-reenable')
+    await Promise.all([disabling, reenabling])
+    const elapsedMs = Date.now() - startedAt
+
+    expect(elapsedMs).toBeLessThan(250)
+    expect(launcher.launchCalls).toBe(2)
+    expect(launcher.processes[0]?.killed).toBe(true)
+    expect(launcher.processes[1]?.killed).toBe(false)
+    expect(states.at(-1)?.state.runtimeState).toBe('idle')
+  })
+
+  it('stops active playback when voice is disabled', async () => {
+    const provider = new FakeProvider()
+    const launcher = new FakeLauncher()
+    let stopCalls = 0
+    let resolvePlay!: () => void
+    let markStarted!: () => void
+    const playStarted = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const { manager, states } = createManager(
+      provider,
+      launcher,
+      voiceConfig,
+      () => {
+        stopCalls += 1
+        resolvePlay?.()
+      },
+      () => true,
+      async () => {
+        markStarted()
+        await new Promise<void>((resolve) => {
+          resolvePlay = resolve
+        })
+      }
+    )
+
+    await manager.setEnabled(true)
+    const speaking = manager.speak('正在播放', 'req-play')
+    await playStarted
+    await manager.setEnabled(false)
+    await speaking
+
+    expect(stopCalls).toBeGreaterThanOrEqual(1)
+    expect(states.at(-1)?.state.runtimeState).toBe('off')
+  })
+
+  it('restarts an exited managed service and reloads the selected voice', async () => {
+    const provider = new FakeProvider()
+    provider.probeResults = [false, true, false, true]
+    const launcher = new FakeLauncher()
+    const { manager, played } = createManager(provider, launcher)
+
+    await manager.setEnabled(true)
+    if (launcher.processes[0]) launcher.processes[0].exited = true
+    await manager.speak('重新连接', 'req-restart')
+
+    expect(launcher.launchCalls).toBe(2)
+    expect(provider.loadCalls).toHaveLength(2)
+    expect(played).toEqual(['req-restart'])
+  })
+
+  it('does not stop a service it did not launch', async () => {
+    const provider = new FakeProvider()
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher)
+
+    await manager.setEnabled(true)
+    await manager.setEnabled(false)
+
+    expect(launcher.launchCalls).toBe(0)
+    expect(provider.exitCalls).toBe(0)
   })
 
   it('fails immediately when the managed process exits during startup', async () => {

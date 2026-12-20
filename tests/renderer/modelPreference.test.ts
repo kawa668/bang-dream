@@ -1,41 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import {
-  loadModelPreference,
-  saveModelPreference,
-  MODEL_PREFERENCE_KEY
+  clearLegacyModelPreference,
+  LEGACY_MODEL_PREFERENCE_KEY
 } from '../../src/renderer/src/modelPreference'
 
-describe('modelPreference', () => {
-  it('loads a saved model id', () => {
+describe('legacy model preference cleanup', () => {
+  it('removes the old localStorage authority without reading it', () => {
+    const removed: string[] = []
     const storage = {
-      getItem: (key: string) => key === MODEL_PREFERENCE_KEY ? '037_casual-2023' : null,
-      setItem: () => {}
-    }
-
-    expect(loadModelPreference(storage)).toBe('037_casual-2023')
-  })
-
-  it('returns null for malformed storage', () => {
-    const storage = {
+      removeItem: (key: string) => removed.push(key),
       getItem: () => {
-        throw new Error('blocked')
+        throw new Error('legacy preference must not be read')
       },
-      setItem: () => {}
+      setItem: () => {
+        throw new Error('legacy preference must not be written')
+      }
     }
 
-    expect(loadModelPreference(storage)).toBeNull()
+    clearLegacyModelPreference(storage)
+
+    expect(removed).toEqual([LEGACY_MODEL_PREFERENCE_KEY])
   })
 
-  it('saves the selected model', () => {
-    let saved = ''
-
-    saveModelPreference({
-      getItem: () => null,
-      setItem: (_key, value) => {
-        saved = value
+  it('ignores unavailable storage', () => {
+    expect(() => clearLegacyModelPreference({
+      removeItem: () => {
+        throw new Error('blocked')
       }
-    }, 'casual')
-
-    expect(saved).toBe('casual')
+    })).not.toThrow()
   })
 })

@@ -19,8 +19,14 @@ describe('validateLLMSettingsSave', () => {
     [{ ...valid, temperature: -1 }, 'temperature'],
     [{ ...valid, temperature: 3 }, 'temperature'],
     [{ ...valid, timeoutMs: 0 }, 'timeoutMs'],
+    [{ ...valid, timeoutMs: 2_147_483_648 }, 'timeoutMs'],
+    [{ ...valid, timeoutMs: Number.MAX_SAFE_INTEGER + 1 }, 'timeoutMs'],
     [{ ...valid, maxHistory: 0 }, 'maxHistory'],
     [{ ...valid, maxHistory: 1.5 }, 'maxHistory'],
+    [{ ...valid, maxHistory: Number.MAX_SAFE_INTEGER + 1 }, 'maxHistory'],
+    [{ ...valid, baseUrl: `https://example.com/${'x'.repeat(2048)}` }, 'baseUrl'],
+    [{ ...valid, model: 'x'.repeat(257) }, 'model'],
+    [{ ...valid, apiKey: 'x'.repeat(8193) }, 'apiKey'],
     [{ ...valid, baseUrl: 'not-a-url' }, 'baseUrl']
   ])('rejects invalid settings: %j', (value, field) => {
     expect(() => validateLLMSettingsSave(value)).toThrow(field)

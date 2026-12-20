@@ -17,8 +17,9 @@ describe('FasterWhisperProvider', () => {
 
     await expect(provider.probeReady()).resolves.toBe(true)
 
-    const [url] = fetchMock.mock.calls[0] as [string]
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:9881/health')
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('probeReady returns false when not ready', async () => {
@@ -85,5 +86,7 @@ describe('FasterWhisperProvider', () => {
     })
 
     await expect(provider.requestExit()).resolves.toBeUndefined()
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 })

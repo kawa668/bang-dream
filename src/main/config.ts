@@ -10,11 +10,15 @@ import type {
 import { isVoiceId } from '../shared/voice'
 import type { VoiceId } from '../shared/voice'
 import {
+  DEFAULT_MODEL_FOR_CHARACTER,
   DEFAULT_VOICE_FOR_CHARACTER,
+  characterFamilyForCharacter,
+  characterFamilyForModel,
   characterForVoice,
   profileForCharacter
 } from '../shared/characterProfiles'
 import type { CharacterId } from '../shared/characterProfiles'
+import type { OutfitId } from '../shared/types'
 import { normalizePositiveInteger } from './configValidation'
 import { SerialTaskQueue, writeJsonAtomic } from './storage/serialJsonFile'
 
@@ -42,6 +46,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   llm: {
     baseUrl: '',
     apiKeyEncrypted: '',
+    apiKeyOrigin: '',
     sessionId: '',
     model: 'deepseek-v4-flash',
     temperature: 0.8,
@@ -62,13 +67,118 @@ export const DEFAULT_CONFIG: AppConfig = {
     startupTimeoutMs: 300000,
     voiceConversationEnabled: false
   },
-  currentCharacter: 'mutsumi'
+  currentCharacter: 'mutsumi',
+  currentModel: 'casual'
 }
 
 function cloneDefaults(): AppConfig {
   const base = JSON.parse(JSON.stringify(DEFAULT_CONFIG)) as AppConfig
   base.llm.sessionId = createSessionId()
   return base
+}
+
+function asRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new SyntaxError(`${label} is not an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+function assertOptionalString(
+  record: Record<string, unknown>,
+  key: string,
+  label: string
+): void {
+  if (record[key] !== undefined && typeof record[key] !== 'string') {
+    throw new SyntaxError(`${label}.${key} is not a string`)
+  }
+}
+
+function assertOptionalNumber(
+  record: Record<string, unknown>,
+  key: string,
+  label: string
+): void {
+  if (record[key] !== undefined && typeof record[key] !== 'number') {
+    throw new SyntaxError(`${label}.${key} is not a number`)
+  }
+}
+
+function assertOptionalBoolean(
+  record: Record<string, unknown>,
+  key: string,
+  label: string
+): void {
+  if (record[key] !== undefined && typeof record[key] !== 'boolean') {
+    throw new SyntaxError(`${label}.${key} is not a boolean`)
+  }
+}
+
+function validatePersistedConfig(value: unknown): LegacyConfig {
+  const root = asRecord(value, 'config root')
+  assertOptionalString(root, 'currentCharacter', 'config')
+  assertOptionalString(root, 'currentModel', 'config')
+
+  if (root.llm !== undefined) {
+    const llm = asRecord(root.llm, 'config.llm')
+    for (const key of [
+      'baseUrl',
+      'apiKeyEncrypted',
+      'apiKeyOrigin',
+      'sessionId',
+      'model',
+      'systemPrompt'
+    ]) {
+      assertOptionalString(llm, key, 'config.llm')
+    }
+    for (const key of ['temperature', 'timeoutMs', 'maxHistory']) {
+      assertOptionalNumber(llm, key, 'config.llm')
+    }
+  }
+
+  if (root.voice !== undefined) {
+    const voice = asRecord(root.voice, 'config.voice')
+    for (const key of [
+      'selectedVoice',
+      'defaultVoice',
+      'ttsEndpoint',
+      'sttEndpoint',
+      'whisperModel',
+      'sttPrecision',
+      'gptSovitsDir',
+      'trainingAudioDir'
+    ]) {
+      assertOptionalString(voice, key, 'config.voice')
+    }
+    for (const key of ['enabled', 'voiceConversationEnabled']) {
+      assertOptionalBoolean(voice, key, 'config.voice')
+    }
+    for (const key of [
+      'sttTimeoutMs',
+      'sttTranscriptionTimeoutMs',
+      'startupTimeoutMs'
+    ]) {
+      assertOptionalNumber(voice, key, 'config.voice')
+    }
+  }
+
+  if (root.characters !== undefined) {
+    const characters = asRecord(root.characters, 'config.characters')
+    for (const [characterId, value] of Object.entries(characters)) {
+      const character = asRecord(
+        value,
+        `config.characters.${characterId}`
+      )
+      assertOptionalString(character, 'model', `config.characters.${characterId}`)
+      assertOptionalString(
+        character,
+        'systemPrompt',
+        `config.characters.${characterId}`
+      )
+    }
+  }
+
+  return value as LegacyConfig
 }
 
 function normalizeVoice(
@@ -114,20 +224,38 @@ function mergeDefaults(value: LegacyConfig | undefined): AppConfig {
     : DEFAULT_CONFIG.voice.selectedVoice
   const voice = normalizeVoice(value?.voice, fallbackVoice)
   const currentCharacter = characterForVoice(voice.selectedVoice)
+  const requestedModel = normalizeOutfitId(value?.currentModel)
+  const currentModel = requestedModel
+    && characterFamilyForModel(requestedModel)
+      === characterFamilyForCharacter(currentCharacter)
+    ? requestedModel
+    : DEFAULT_MODEL_FOR_CHARACTER[currentCharacter]
   const legacyCurrent = value?.currentCharacter
   const promotedModel = legacyCurrent
     ? value?.characters?.[legacyCurrent]?.model
     : undefined
   const model = normalizeModelId(promotedModel ?? value?.llm?.model) ?? defaults.llm.model
+  const baseUrl = typeof value?.llm?.baseUrl === 'string'
+    ? value.llm.baseUrl
+    : defaults.llm.baseUrl
+  const apiKeyEncrypted = typeof value?.llm?.apiKeyEncrypted === 'string'
+    ? value.llm.apiKeyEncrypted
+    : defaults.llm.apiKeyEncrypted
+  const hasApiKeyOrigin = Boolean(
+    value?.llm
+    && Object.prototype.hasOwnProperty.call(value.llm, 'apiKeyOrigin')
+  )
+  const apiKeyOrigin = apiKeyEncrypted
+    ? hasApiKeyOrigin
+      ? endpointOrigin(value?.llm?.apiKeyOrigin) ?? ''
+      : endpointOrigin(baseUrl) ?? ''
+    : ''
 
   return {
     llm: {
-      baseUrl: typeof value?.llm?.baseUrl === 'string'
-        ? value.llm.baseUrl
-        : defaults.llm.baseUrl,
-      apiKeyEncrypted: typeof value?.llm?.apiKeyEncrypted === 'string'
-        ? value.llm.apiKeyEncrypted
-        : defaults.llm.apiKeyEncrypted,
+      baseUrl,
+      apiKeyEncrypted,
+      apiKeyOrigin,
       sessionId: normalizeSessionId(value?.llm?.sessionId) ?? createSessionId(),
       model,
       temperature: normalizeTemperature(value?.llm?.temperature, defaults.llm.temperature),
@@ -135,7 +263,8 @@ function mergeDefaults(value: LegacyConfig | undefined): AppConfig {
       maxHistory: normalizePositiveInteger(value?.llm?.maxHistory, defaults.llm.maxHistory)
     },
     voice,
-    currentCharacter
+    currentCharacter,
+    currentModel
   }
 }
 
@@ -146,6 +275,23 @@ function needsMigration(value: LegacyConfig): boolean {
     : DEFAULT_CONFIG.voice.selectedVoice
   const voice = normalizeVoice(value.voice, fallbackVoice)
   const currentCharacter = characterForVoice(voice.selectedVoice)
+  const requestedModel = normalizeOutfitId(value.currentModel)
+  const expectedModel = requestedModel
+    && characterFamilyForModel(requestedModel)
+      === characterFamilyForCharacter(currentCharacter)
+    ? requestedModel
+    : DEFAULT_MODEL_FOR_CHARACTER[currentCharacter]
+  const hasApiKey = typeof value.llm?.apiKeyEncrypted === 'string'
+    && value.llm.apiKeyEncrypted.length > 0
+  const hasApiKeyOrigin = Boolean(
+    value.llm
+    && Object.prototype.hasOwnProperty.call(value.llm, 'apiKeyOrigin')
+  )
+  const normalizedApiKeyOrigin = hasApiKey
+    ? hasApiKeyOrigin
+      ? endpointOrigin(value.llm?.apiKeyOrigin) ?? ''
+      : endpointOrigin(value.llm?.baseUrl) ?? ''
+    : ''
   return Object.prototype.hasOwnProperty.call(value, 'characters')
     || Object.prototype.hasOwnProperty.call(value.llm ?? {}, 'systemPrompt')
     || Object.prototype.hasOwnProperty.call(value.voice ?? {}, 'defaultVoice')
@@ -158,7 +304,10 @@ function needsMigration(value: LegacyConfig): boolean {
     || !isPositiveInteger(value.voice?.startupTimeoutMs)
     || (typeof value.llm?.model === 'string'
       && normalizeModelId(value.llm.model) !== value.llm.model)
+    || (hasApiKey && !hasApiKeyOrigin)
+    || (hasApiKeyOrigin && value.llm?.apiKeyOrigin !== normalizedApiKeyOrigin)
     || value.currentCharacter !== currentCharacter
+    || value.currentModel !== expectedModel
 }
 
 function normalizeTemperature(value: unknown, fallback: number): number {
@@ -176,16 +325,33 @@ function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
-function normalizeModelId(model?: string): string | undefined {
-  const trimmed = model?.trim()
+function normalizeModelId(model: unknown): string | undefined {
+  if (typeof model !== 'string') return undefined
+  const trimmed = model.trim()
   if (!trimmed) return undefined
   return LEGACY_MODEL_IDS[trimmed] ?? trimmed
+}
+
+function normalizeOutfitId(model: unknown): OutfitId | undefined {
+  if (typeof model !== 'string') return undefined
+  const trimmed = model.trim()
+  return trimmed || undefined
 }
 
 function normalizeSessionId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const sessionId = value.trim()
   return sessionId || undefined
+}
+
+function endpointOrigin(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value.trim())
+    return ['http:', 'https:'].includes(url.protocol) ? url.origin : null
+  } catch {
+    return null
+  }
 }
 
 function createSessionId(): string {
@@ -208,6 +374,7 @@ function legacyCharacterId(value: unknown): CharacterId | null {
 export class ConfigService {
   private readonly writeQueue = new SerialTaskQueue()
   private apiKeyError: string | null = null
+  private currentConfig: AppConfig | null = null
 
   constructor(
     private readonly filePath: string,
@@ -219,33 +386,55 @@ export class ConfigService {
     try {
       const raw = await readFile(this.filePath, 'utf8')
       const parsed = JSON.parse(raw) as unknown
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new SyntaxError('config root is not an object')
-      }
-      const value = parsed as LegacyConfig
+      const value = validatePersistedConfig(parsed)
       const config = mergeDefaults(value)
-      if (needsMigration(value)) await this.save(config)
-      return config
+      if (needsMigration(value)) {
+        await this.writeQueue.run(() => writeJsonAtomic(
+          this.filePath,
+          structuredClone(config)
+        ))
+      }
+      this.currentConfig = structuredClone(config)
+      return structuredClone(config)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return cloneDefaults()
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        const config = cloneDefaults()
+        this.currentConfig = structuredClone(config)
+        return structuredClone(config)
+      }
       if (error instanceof SyntaxError) {
         const backupPath = `${this.filePath}.corrupt-${Date.now()}`
         await rename(this.filePath, backupPath)
         this.options.onRecovery?.(backupPath)
-        return cloneDefaults()
+        const config = cloneDefaults()
+        this.currentConfig = structuredClone(config)
+        return structuredClone(config)
       }
       throw error
     }
   }
 
-  async save(config: AppConfig): Promise<void> {
-    const snapshot = structuredClone(config)
-    await this.writeQueue.run(() => writeJsonAtomic(this.filePath, snapshot))
+  getCurrent(): AppConfig {
+    if (!this.currentConfig) throw new Error('配置尚未加载')
+    return structuredClone(this.currentConfig)
+  }
+
+  async commit(update: (config: AppConfig) => AppConfig): Promise<AppConfig> {
+    return this.writeQueue.run(async () => {
+      if (!this.currentConfig) throw new Error('配置尚未加载')
+      const next = update(structuredClone(this.currentConfig))
+      const snapshot = structuredClone(next)
+      await writeJsonAtomic(this.filePath, snapshot)
+      this.currentConfig = structuredClone(snapshot)
+      return structuredClone(snapshot)
+    })
   }
 
   setApiKey(config: AppConfig, plainKey: string): AppConfig {
     const trimmed = plainKey.trim()
     if (!trimmed) return config
+    const origin = endpointOrigin(config.llm.baseUrl)
+    if (!origin) throw new Error('Base URL 无效，无法绑定 API Key')
     if (!this.secretStore.isAvailable()) {
       throw new Error('系统安全存储不可用，无法保存 API Key')
     }
@@ -253,7 +442,8 @@ export class ConfigService {
       ...config,
       llm: {
         ...config.llm,
-        apiKeyEncrypted: this.secretStore.encrypt(trimmed)
+        apiKeyEncrypted: this.secretStore.encrypt(trimmed),
+        apiKeyOrigin: origin
       }
     }
   }
@@ -261,6 +451,11 @@ export class ConfigService {
   getApiKey(config: AppConfig): string {
     if (!config.llm.apiKeyEncrypted) {
       this.apiKeyError = null
+      return ''
+    }
+    const origin = endpointOrigin(config.llm.baseUrl)
+    if (!origin || config.llm.apiKeyOrigin !== origin) {
+      this.apiKeyError = 'API Key 与当前 Base URL 不匹配，请重新输入'
       return ''
     }
     try {
@@ -280,6 +475,7 @@ export class ConfigService {
       model: config.llm.model,
       characterId: profile.id,
       characterName: profile.name,
+      currentModel: config.currentModel,
       temperature: config.llm.temperature,
       timeoutMs: config.llm.timeoutMs,
       maxHistory: config.llm.maxHistory,
@@ -290,12 +486,25 @@ export class ConfigService {
   }
 
   applySave(config: AppConfig, save: LLMSettingsSave): AppConfig {
-    const withKey = this.setApiKey(config, save.apiKey)
+    const baseUrl = save.baseUrl.trim()
+    const origin = endpointOrigin(baseUrl)
+    if (!origin) throw new Error('baseUrl 无效')
+    const sameOrigin = origin === config.llm.apiKeyOrigin
+    const withBase: AppConfig = {
+      ...config,
+      llm: {
+        ...config.llm,
+        baseUrl,
+        apiKeyEncrypted: sameOrigin ? config.llm.apiKeyEncrypted : '',
+        apiKeyOrigin: sameOrigin ? config.llm.apiKeyOrigin : ''
+      }
+    }
+    const withKey = this.setApiKey(withBase, save.apiKey)
     return {
       ...withKey,
       llm: {
         ...withKey.llm,
-        baseUrl: save.baseUrl.trim(),
+        baseUrl,
         model: save.model.trim() || withKey.llm.model,
         temperature: save.temperature,
         timeoutMs: save.timeoutMs,
@@ -305,13 +514,26 @@ export class ConfigService {
   }
 
   applyCharacter(config: AppConfig, characterId: CharacterId): AppConfig {
+    const family = characterFamilyForCharacter(characterId)
     return {
       ...config,
       currentCharacter: characterId,
+      currentModel: characterFamilyForModel(config.currentModel) === family
+        ? config.currentModel
+        : DEFAULT_MODEL_FOR_CHARACTER[characterId],
       voice: {
         ...config.voice,
         selectedVoice: DEFAULT_VOICE_FOR_CHARACTER[characterId]
       }
+    }
+  }
+
+  applyModel(config: AppConfig, modelId: OutfitId): AppConfig {
+    const normalized = modelId.trim()
+    if (!normalized) throw new Error('模型 ID 无效')
+    return {
+      ...config,
+      currentModel: normalized
     }
   }
 

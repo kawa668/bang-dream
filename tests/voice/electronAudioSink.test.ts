@@ -131,4 +131,21 @@ describe('ElectronAudioSink', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(state()).toBe('rejected:音频播放超时')
   })
+
+  it('sends voice:stop when playback times out', async () => {
+    vi.useFakeTimers()
+    const window = createWindow()
+    const sink = new ElectronAudioSink(() => window as never)
+    const state = observe(
+      sink.play('req-timeout', 'playback-timeout', new Uint8Array([1, 2, 3]))
+    )
+
+    await vi.advanceTimersByTimeAsync(30000)
+
+    expect(state()).toBe('rejected:音频播放超时')
+    expect(window.webContents.send).toHaveBeenLastCalledWith('voice:stop', {
+      requestId: 'req-timeout',
+      playbackId: 'playback-timeout'
+    })
+  })
 })

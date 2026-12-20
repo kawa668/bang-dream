@@ -3,20 +3,28 @@ import type { SpeechToTextProvider } from './interfaces'
 export interface FasterWhisperProviderOptions {
   endpoint: string
   fetchImpl?: typeof fetch
+  probeTimeoutMs?: number
+  controlTimeoutMs?: number
 }
 
 export class FasterWhisperProvider implements SpeechToTextProvider {
   private readonly endpoint: string
   private readonly fetchImpl: typeof fetch
+  private readonly probeTimeoutMs: number
+  private readonly controlTimeoutMs: number
 
   constructor(options: FasterWhisperProviderOptions) {
     this.endpoint = options.endpoint.replace(/\/+$/, '')
     this.fetchImpl = options.fetchImpl ?? fetch
+    this.probeTimeoutMs = options.probeTimeoutMs ?? 5000
+    this.controlTimeoutMs = options.controlTimeoutMs ?? 5000
   }
 
   async probeReady(): Promise<boolean> {
     try {
-      const response = await this.fetchImpl(`${this.endpoint}/health`)
+      const response = await this.fetchImpl(`${this.endpoint}/health`, {
+        signal: AbortSignal.timeout(this.probeTimeoutMs)
+      })
       if (!response.ok) return false
       const json = await response.json() as { ok?: boolean }
       return json.ok === true
@@ -52,7 +60,9 @@ export class FasterWhisperProvider implements SpeechToTextProvider {
 
   async requestExit(): Promise<void> {
     try {
-      await this.fetchImpl(`${this.endpoint}/control?command=exit`)
+      await this.fetchImpl(`${this.endpoint}/control?command=exit`, {
+        signal: AbortSignal.timeout(this.controlTimeoutMs)
+      })
     } catch {
       // 服务已退出时忽略连接错误
     }
