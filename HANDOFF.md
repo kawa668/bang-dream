@@ -1,10 +1,11 @@
 # 项目交接
 
-更新时间：2026-12-20
+更新时间：2026-12-22
 仓库：`https://github.com/kawa668/bang-dream.git`
-主线：`main` / `dd221e86ef542f11d3b790d29590b20be5705b88`
+主线：`main` / `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
-`#4`（`https://github.com/kawa668/bang-dream/pull/4`）
+`#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
+`#5`（`https://github.com/kawa668/bang-dream/pull/5`）
 
 ## 一、先读结论
 
@@ -15,12 +16,15 @@
 真实 Electron 故障注入、IPC/媒体边界收口、renderer 私有 persona 隔离、
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
 真实麦克风权限/Opus 录音声学输入闭环、26 套模型逐套渲染及全部
-motions/expressions 采样帧验收已在交付分支落地并验证；其余复盘风险、
+motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
+异步等待稳健性已在交付分支落地并验证；其余复盘风险、
 真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
-阶段。PR #3 与修复测试清理竞态的 PR #4 均已合并进入 `main`。
+阶段。PR #3、修复测试清理竞态的 PR #4 和全量模型验收 PR #5 均已合并进入
+`main`。
 
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
-  合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为当前 `main` `dd221e8`。
+  合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
+  将全量模型视觉验收合并为当前 `main` `26c8b1f`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -171,7 +175,7 @@ motions/expressions 采样帧验收已在交付分支落地并验证；其余复
 
 ## 三、验证状态
 
-### 2026-12-20 最新验证摘要
+### 2026-12-22 最新验证摘要
 
 当前最新真实验收包含四项隔离生产 Electron 证据：
 
@@ -192,6 +196,16 @@ motions/expressions 采样帧验收已在交付分支落地并验证；其余复
 - `smoke:models:full`：26 套模型 1303 个 motion group、2534/2534 条 motion
   规格与 696/696 个 expression 逐项启动/应用成功，3230 个裁剪采样帧全部
   通过；最弱帧为 alpha `28645`、opaque `27981`、color `11317` 像素。
+- PR #5 合并后的 `main` push run `50937505263` 通过（2m20s）；全量模型
+  验收实现提交 `ffa7cfe`、文档提交 `8fe661c` 已进入 `main` `26c8b1f`。
+- 2026-12-22 GitHub Actions 升级分支：`actions/checkout@v7`、
+  `actions/setup-node@v7`、`actions/setup-python@v7` 均声明 `node24`；
+  修复提交 `a2fea18` 的 push run `50940612434` 和 PR run `50940617593`
+  全部通过且无 action 运行时弃用提示。`fault-injection-electron.ts` 的
+  `waitForAsyncCondition` 默认等待由 12 秒提高到 30 秒，`waitForPidFile`
+  默认等待由 5 秒提高到 30 秒；两个启动时序断言改用 renderer 事件捕获
+  时间，UI 事件 12 秒、mock 请求 8 秒和业务失败语义不变。本地类型检查与
+  十五类故障注入通过。
 
 最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
@@ -454,6 +468,24 @@ Electron 框架和 manifest/model.json 校验：
   证明每个 motion/expression 能启动或应用并产生一个可见采样帧，不证明每条
   motion 播放到自然结束、完整转场逐帧无穿模、主观画质、OBS 像素、物理硬件
   输入或长稳；命令不进入默认 `check`/CI。
+
+### 2026-12-22 GitHub Actions Node.js 24 与 Windows 异步等待
+
+- Windows `Check` 工作流升级为 `actions/checkout@v7`、
+  `actions/setup-node@v7`、`actions/setup-python@v7`。三个公开
+  `action.yml` 均声明 `node24`；分支远端运行不再出现旧 action 被强制运行在
+  Node.js 24 的弃用 annotation。
+- PR #5 合并后的 `main`（`26c8b1f`）push run `50937505263` 已通过。
+- GitHub Windows runner 曾让既有故障注入在 12 秒内等待后台关系文件写回
+  超时；提高 `waitForAsyncCondition` 后，又一次在 5 秒内等待
+  `managed-active-force-exit` 的 active STT PID 文件超时，而失败提交的
+  另一套 run 通过。`fault-injection-electron.ts` 现同时将
+  `waitForPidFile` 默认上限提高到 30 秒；启动超时与 TTS 启停交错断言改按
+  renderer 捕获事件时间计时，避免把 runner 的文件轮询延迟误判为协议耗时。
+  业务阈值、UI 事件 12 秒、mock 请求 8 秒和场景失败语义不变。
+- 修复提交 `a2fea18` 的 push run `50940612434` 与 pull_request run
+  `50940617593` 均通过且临时资源正常清理；本地 `npm run typecheck` 与
+  `npm run fault:electron` 十五类场景也通过。
 
 ### 历史完整门禁
 

@@ -778,7 +778,7 @@ GPU process isn't usable. Goodbye.
   `dispose()` 并等待该尾部收敛。生产 `send()` 的返回时机与无阻塞语义不变。
 - 新增带受控 Promise gate 的确定性回归测试，确认空闲等待会阻塞到尾部提交
   真正完成。修复后完整门禁为 49 个文件、359/359 项测试通过，控制器文件
-  连续重复运行 20 次通过；修复经 PR #4 合并为当前 `main` `dd221e8`，
+  连续重复运行 20 次通过；修复经 PR #4 合并入 `main` `dd221e8`，
   远端 Windows CI 通过。
 
 排查顺序：
@@ -791,3 +791,29 @@ GPU process isn't usable. Goodbye.
    `waitForRelationshipIdle()`，并保留 gate 回归测试验证真正等待。
 4. 检查 `%TEMP%` 中可疑目录时先核对创建时间/文件名，避免把修复前保留的旧
    测试目录误判为本次泄漏；不得读取真实用户目录来排查测试竞态。
+
+## 28. Windows CI 偶发等待后台文件写回或托管 PID 文件超时
+
+现象：
+
+- 同提交的 push 与 pull_request 两套 Windows `Check` 中，一套通过而另一套
+  在 `fault:electron` 的 `relationship-record-schema` 或
+  `managed-active-force-exit` 场景等待后台文件超时。
+- Electron/业务断言未先失败；同场景在另一个 runner 或本地运行下通过。
+
+已确认原因与处理：
+
+- 关系记录场景通过 `waitForAsyncCondition` 等待后台文件原子写回，原默认上限
+  12 秒；托管 Python 场景通过 `waitForPidFile` 等待真实解释器写出启动 PID，
+  原默认上限 5 秒。共享 Windows runner 的磁盘和进程启动偶发较慢；例如 run
+  `50939629711` 的 `managed-active-force-exit` 在 5 秒后等待 active STT PID
+  文件超时，而同提交的 PR run 通过。
+- 两个 helper 的默认上限现已统一为 30 秒，继续要求相同的文件内容、PID 和
+  进程退出断言；没有吞错或用固定 sleep 替代条件等待。启动超时与 TTS 启停
+  交错断言改按 renderer 捕获事件时间计时，避免 runner 文件轮询延迟扭曲应用
+  协议耗时。
+- UI 事件等待仍为 12 秒，mock HTTP 请求仍为 8 秒；场景失败语义不变。
+- 修复提交 `a2fea18` 的 push/PR runs `50940612434`/`50940617593` 均通过。
+- 排查时应先比较同提交另一套 run 与失败步骤位置，不要把单次 runner 慢 I/O
+  误判为关系持久化或语音进程逻辑回归；如果 30 秒仍失败，应按真实场景故障继续
+  定位，不得继续盲目放宽。
