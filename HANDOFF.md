@@ -2,7 +2,8 @@
 
 更新时间：2026-12-22
 仓库：`https://github.com/kawa668/bang-dream.git`
-主线：`main` / `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`
+主线：`main`（最新提交以 `origin/main` 为准；PR #6 合并基线为
+`b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`）
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
 `#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
 `#5`（`https://github.com/kawa668/bang-dream/pull/5`）、
@@ -26,7 +27,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
   合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
   将全量模型视觉验收合并为 `26c8b1f`，PR #6 将 Actions Node.js 24 与
-  故障注入等待稳健性修复合并为当前 `main` `b8732ce`。
+  故障注入等待稳健性修复合并入 `main` `b8732ce`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -207,9 +208,14 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `waitForAsyncCondition` 默认等待由 12 秒提高到 30 秒，`waitForPidFile`
   默认等待由 5 秒提高到 30 秒；两个启动时序断言改用 renderer 事件捕获
   时间，UI 事件 12 秒、mock 请求 8 秒和业务失败语义不变。本地类型检查与
-  十五类故障注入通过。PR #6 已合并为当前 `main`
+  十五类故障注入通过。PR #6 已合并入 `main`
   `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`，合并后 push run
   `50948359268` 通过。
+- 共享 Windows runner 随后又在真实 Python 成功启动场景中超过 5 秒测试
+  启动超时。`managed-active-force-exit` 与端口复用场景现将
+  `startupTimeoutMs`、`sttTimeoutMs` 及对应就绪事件等待调整为 30 秒；故意
+  验证启动超时的 1.5 秒场景、强制退出/启停交错业务阈值和失败语义不变。
+  本地 `npm run typecheck` 与 `npm run fault:electron` 十五类场景通过。
 
 最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
@@ -493,6 +499,13 @@ Electron 框架和 manifest/model.json 校验：
 - PR #6 已合并到 `main` 为
   `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`，合并后的 push run
   `50948359268` 通过且临时资源正常清理。
+- 共享 Windows runner 随后又在 `managed-active-force-exit` 等待 TTS
+  `idle` 时超过测试配置仅 5 秒的 `startupTimeoutMs`，应用此时按测试配置
+  正确发出“GPT-SoVITS 启动超时”；产品默认启动超时为 5 分钟。现已将
+  `managed-active-force-exit` 与端口复用这两个期望真实 Python 服务成功
+  启动的场景，其 `startupTimeoutMs`、`sttTimeoutMs` 和就绪事件等待统一
+  调整为 30 秒。故意验证 1.5 秒超时的场景、强制退出时长、TTS 启停交错
+  业务阈值与失败语义均未改变；本地类型检查与十五类故障注入通过。
 
 ### 历史完整门禁
 

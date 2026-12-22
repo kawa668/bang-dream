@@ -708,8 +708,14 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   业务阈值、场景断言与失败语义不变。本地类型检查和十五类故障注入通过。
 - 修复提交 `a2fea18` 的 push 工作流 `50940612434` 与 PR 工作流
   `50940617593` 均通过，且无 action 运行时弃用 annotations。
-- PR #6 合并后的 `main` push 工作流 `50948359268` 通过，当前主线为
-  `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`。
+- PR #6 合并后的 `main` push 工作流 `50948359268` 通过；PR #6 合并提交为
+  `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`，最新主线以
+  `origin/main` 为准。
+- 真实 Python 成功启动的 `managed-active-force-exit` 与端口复用故障注入
+  场景按共享 Windows runner 的慢启动调整测试配置：`startupTimeoutMs` 和
+  `sttTimeoutMs` 与对应就绪事件等待均为 30 秒。故意验证启动超时的 1.5 秒
+  场景、强制退出/启停交错业务阈值和失败语义不变；本地类型检查与十五类
+  故障注入通过。
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 

@@ -167,7 +167,7 @@ Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了�
 回归测试并经 PR #4 合并为 `dd221e8`，远端 Windows CI 通过；PR #5 随后将
 全量模型视觉验收合并为 `26c8b1f`，合并后 Windows `Check` run
 `50937505263` 通过；PR #6 再将 Actions Node.js 24 与故障注入等待修复合并
-为当前 `main` `b8732ce`，合并后 run `50948359268` 通过。当前完整门禁为
+入 `main` `b8732ce`，合并后 run `50948359268` 通过。当前完整门禁为
 49 个文件、359/359 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
@@ -544,8 +544,11 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
   弃用提示。`fault-injection-electron.ts` 的 `waitForAsyncCondition` 和
   `waitForPidFile` 默认等待均为 30 秒，启动超时与 TTS 启停交错断言使用
   renderer 捕获事件时间；UI 事件 12 秒和 mock 请求 8 秒不变。PR #6 合并
-  为当前 `main` `b8732ce`，合并后 run `50948359268` 通过；本地完整门禁为
-  49 个文件、359/359 项。
+  入 `main` `b8732ce`，合并后 run `50948359268` 通过。真实 Python 成功
+  启动的 active force-exit 与端口复用故障注入场景，其
+  `startupTimeoutMs`、`sttTimeoutMs` 和对应就绪事件等待也使用 30 秒测试
+  预算；故意验证 1.5 秒启动超时、强制退出和启停交错业务阈值不变。本地
+  完整门禁为 49 个文件、359/359 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

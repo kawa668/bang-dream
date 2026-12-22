@@ -815,6 +815,13 @@ GPU process isn't usable. Goodbye.
 - UI 事件等待仍为 12 秒，mock HTTP 请求仍为 8 秒；场景失败语义不变。
 - 修复提交 `a2fea18` 的 push/PR runs `50940612434`/`50940617593` 均通过。
 - PR #6 已合并为 `main` `b8732ce`，合并后的 push run `50948359268` 通过。
+- 后续 Windows run 又让 `managed-active-force-exit` 在等待 TTS `idle` 时
+  超过测试配置仅 5 秒的 `startupTimeoutMs`，应用按测试配置正确进入
+  “GPT-SoVITS 启动超时”；产品默认启动超时为 5 分钟。期望真实 Python
+  服务成功启动的 `managed-active-force-exit` 与端口复用场景，其
+  `startupTimeoutMs`、`sttTimeoutMs` 和就绪事件等待现统一使用 30 秒测试
+  预算；故意验证 1.5 秒启动超时的场景不变，强制退出和启停交错业务阈值也
+  不改。
 - 排查时应先比较同提交另一套 run 与失败步骤位置，不要把单次 runner 慢 I/O
   误判为关系持久化或语音进程逻辑回归；如果 30 秒仍失败，应按真实场景故障继续
   定位，不得继续盲目放宽。
