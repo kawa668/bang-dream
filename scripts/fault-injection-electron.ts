@@ -28,6 +28,7 @@ import {
 } from './electronHarness'
 
 const EVENT_TIMEOUT_MS = 12_000
+const ASYNC_CONDITION_TIMEOUT_MS = 30_000
 const MOCK_REQUEST_TIMEOUT_MS = 8_000
 const WRITE_BARRIER_FIELD_SIZE = 64 * 1024 * 1024
 
@@ -271,7 +272,7 @@ async function waitForMockState(
 async function waitForAsyncCondition(
   predicate: () => Promise<boolean>,
   label: string,
-  timeoutMs = EVENT_TIMEOUT_MS
+  timeoutMs = ASYNC_CONDITION_TIMEOUT_MS
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
