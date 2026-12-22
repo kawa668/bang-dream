@@ -164,8 +164,9 @@ PR #2 已合并到 `main` 为 `da43753`，远端 Windows `Check` 运行
 `46400180716` 记录为成功。PR #3 随后合并为 `b6d6a30`；其分支与 PR 的
 Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了测试临时
 目录清理与后台关系写入的 Windows 时序竞态。修复增加显式等待与 gate
-回归测试并经 PR #4 合并为 `dd221e8`，远端 Windows CI 通过；当前完整门禁为
-49 个文件、359/359 项通过。
+回归测试并经 PR #4 合并为 `dd221e8`，远端 Windows CI 通过；PR #5 随后将
+全量模型视觉验收合并为当前 `main` `26c8b1f`，合并后 Windows `Check`
+run `50937505263` 通过。当前完整门禁为 49 个文件、359/359 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
 关系记忆成功计数、阶段推进、角色隔离、跨重启恢复和失败路径验收。详细证据见
@@ -534,10 +535,13 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
 - 没有自动安装器、自动更新和发布签名。
 - 已有 `.github/workflows/check.yml`，会在 Windows runner 上执行
   `npm ci`、类型检查、模型引用、Python 语法、测试、构建、renderer bundle
-  隐私检查、Electron 生产冒烟及真实故障注入。PR #3 的
-  `50630325174` / `50630349057` 与合并后暴露的测试清理竞态修复 PR #4
-  均已完成，当前 `main` 为 `dd221e8`；本地完整门禁为 49 个文件、
-  359/359 项。
+  隐私检查、Electron 生产冒烟及真实故障注入。工作流使用
+  `actions/checkout@v7`、`actions/setup-node@v7`、
+  `actions/setup-python@v7` 的 Node.js 24 运行时；最新分支 push run
+  `50938506318` 与 PR run `50938512337` 均通过且无 action 运行时弃用提示。
+  `fault-injection-electron.ts` 的异步文件/PID 条件默认等待为 30 秒，UI
+  事件 12 秒和 mock 请求 8 秒不变。当前 `main` 为 `26c8b1f`；本地完整门禁
+  为 49 个文件、359/359 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

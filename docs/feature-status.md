@@ -64,7 +64,7 @@
 | 语音/STT 端口清理 | 已实现 + 已验证 | 正常关闭后 9880/9881 关闭 |
 | Windows 安装器 | 未实现 | 当前只有 `out/` 构建目录 |
 | 自动更新 | 未实现 | 无 updater |
-| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；PR #3 合并后 `main` 运行 `50631287976` 暴露测试临时目录清理竞态，修复与 gate 回归测试经 PR #4 合并为当前 `main` `dd221e8`，远端 Windows CI 通过 |
+| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；使用 `actions/checkout@v7`、`setup-node@v7`、`setup-python@v7` 的 Node.js 24 运行时。PR #3 后的测试清理竞态经 PR #4 修复，全量模型视觉验收经 PR #5 合并为 `26c8b1f`；action 升级分支 push/PR runs `50938506318`/`50938512337` 均通过且无 Node.js 20 弃用提示，异步文件/PID 条件等待上限为 30 秒 |
 | 完整 CSP | 已实现 + 自动化/生产冒烟验证 | 生产严格策略由 Vite 注入并经构建产物精确核对；Electron 冒烟确认策略生效且内联脚本被阻止；开发态只放宽 Vite 样式/HMR；PixiJS 通过官方 `@pixi/unsafe-eval@6.5.10` 兼容，未开放生产 `'unsafe-eval'` |
 | renderer 私有 persona 隔离 | 已实现 + 自动化验证 | `characterFamilies.ts` 拆分角色映射；renderer 依赖图不含 `characterPersonas`；`check:bundle` 扫描 3 个产物文件，96 条私有 persona 文本全部缺席；主进程提示词数据仍在 |
 | Electron 生产冒烟 | 已实现 + 本地验证 | 隔离临时 `--user-data-dir` 启动构建，通过 CDP 核对 renderer、preload/IPC、26 个模型按钮、Pixi/WebGL、当前模型、严格 CSP 和内联脚本拦截；不检查像素，不替代物理输入和真实语音验收 |
@@ -131,7 +131,7 @@
 - 2026-12-02 在合并后的 `da43753` 上使用隔离生产环境完成关系记忆成功计数、
   阶段推进、五角色隔离、跨重启恢复和失败不提交验收。
 
-### 当前 `main`（PR #3 已合并 + Windows 测试清理竞态修复）
+### 当前 `main`（PR #5 已合并 + GitHub Actions Node.js 24 升级验证）
 
 - TypeScript typecheck 通过。
 - 模型引用检查通过：26 套模型、3334 个文件引用。
@@ -140,7 +140,12 @@
 - Electron 生产构建在受控沙箱外通过。
 - PR #3 已合并为 `b6d6a30`；合并后的 `main` run `50631287976` 暴露测试
   清理竞态，修复增加 `waitForRelationshipIdle()`、清理前收敛和确定性 gate
-  测试，并经 PR #4 合并为当前 `main` `dd221e8`，远端 Windows CI 通过。
+  测试，并经 PR #4 合并为 `dd221e8`。PR #5 将全量模型视觉验收合并为当前
+  `main` `26c8b1f`，合并后 run `50937505263` 通过。
+- GitHub Actions `checkout/setup-node/setup-python` 已升级到 v7；最新分支
+  push run `50938506318`（2m7s）和 PR run `50938512337`（2m14s）通过，
+  action 运行时弃用 annotation 已消失。`waitForAsyncCondition` 默认上限
+  提高到 30 秒；本地 `CI=true npm run fault:electron` 十五类场景通过。
 - 仅保留既有 `vendor/live2d.min.js` classic-script warning。
 - API Key endpoint origin 绑定、同源保留、跨源清密钥、新输入重绑定、旧配置
   迁移、陈旧内存绑定拒绝和设置页提示均有回归测试。

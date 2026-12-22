@@ -18,9 +18,11 @@
 
 当前 `main` 已合并 PR #2（`da43753cbc7cab59fd76375812ff2a134784ef44`）、
 PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
-（`dd221e86ef542f11d3b790d29590b20be5705b88`）。PR #3 合并后的 Windows
-测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4 将该修复
-带入 `main`；当前测试为 49 个文件、359/359 项。
+（`dd221e86ef542f11d3b790d29590b20be5705b88`）、PR #5
+（`26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`）。PR #3 合并后的
+Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4
+将该修复带入 `main`；PR #5 合入 26 套模型全量 motions/expressions
+采样帧验收；当前测试为 49 个文件、359/359 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -686,11 +688,23 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
 
 2026-12-20 交付状态：PR #3 已合并为
 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`，随后 PR #4 将测试清理竞态修复
-合并为 `dd221e86ef542f11d3b790d29590b20be5705b88`，当前 `main` 与
-`origin/main` 一致；完整门禁为 49 个文件、359/359 项。全量模型验收已在
-`codex/full-motion-expression-visual` 分支提交为 `ffa7cfe`，文档随后提交。
-上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以 `git`
-和最新 CI 为准。
+合并为 `dd221e86ef542f11d3b790d29590b20be5705b88`；全量模型验收随后经
+PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`。当前完整门禁为
+49 个文件、359/359 项。
+
+2026-12-22 交付分支完成 GitHub Actions Node.js 24 运行时升级与 CI 等待稳健性：
+
+- `actions/checkout@v7`、`actions/setup-node@v7`、
+  `actions/setup-python@v7` 的公开 `action.yml` 均声明 `node24`；Windows
+  工作流完成升级后，原 Node.js 20 action 弃用提示已消失。
+- `fault-injection-electron.ts` 的 `waitForAsyncCondition` 默认上限由 12 秒
+  提高到 30 秒，覆盖 Windows runner 上后台关系文件写回和受控 Python PID
+  文件启动的偶发慢 I/O；UI 事件 12 秒、mock 请求 8 秒、场景断言与失败语义
+  不变。本地 `CI=true npm run fault:electron` 十五类场景通过。
+- 分支 push 工作流 `50938506318`（2m7s）与 PR 工作流 `50938512337`
+  （2m14s）均通过，且最终运行无 action 运行时弃用 annotations。
+- 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
+  `git` 和最新 CI 为准。
 
 ## 文档索引
 
