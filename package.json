@@ -18,6 +18,7 @@
     "smoke:models:full": "tsx scripts/model-visual-smoke.ts --full",
     "smoke:voice": "tsx scripts/voice-smoke-electron.ts",
     "smoke:microphone": "tsx scripts/voice-smoke-electron.ts --source microphone",
+    "smoke:persona": "tsx scripts/persona-quality-smoke.ts",
     "fault:electron": "tsx scripts/fault-injection-electron.ts",
     "prepare:models": "tsx scripts/prepare-models.ts"
   },

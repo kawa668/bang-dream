@@ -7,6 +7,8 @@ export interface LLMProviderOptions {
   model: string
   temperature: number
   timeoutMs: number
+  stream?: boolean
+  sessionHeader?: boolean
 }
 
 export interface LLMProvider {
@@ -40,17 +42,22 @@ export class OpenAICompatibleProvider implements LLMProvider {
     else externalSignal?.addEventListener('abort', cancel, { once: true })
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      }
+      if (this.options.sessionHeader ?? true) {
+        headers['x-opencode-session'] = this.options.sessionId
+      }
+      if (this.options.apiKey) {
+        headers.Authorization = `Bearer ${this.options.apiKey}`
+      }
       const response = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.options.apiKey}`,
-          'x-opencode-session': this.options.sessionId
-        },
+        headers,
         body: JSON.stringify({
           model: this.options.model,
           messages,
-          stream: true,
+          stream: this.options.stream ?? true,
           temperature: this.options.temperature
         }),
         signal: controller.signal

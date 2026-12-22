@@ -24,7 +24,7 @@ PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
 Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4
 将该修复带入 `main`；PR #5 合入 26 套模型全量 motions/expressions
 采样帧验收；PR #6 合入 GitHub Actions Node.js 24 运行时升级与故障注入
-条件等待稳健性修复；当前测试为 49 个文件、359/359 项。
+条件等待稳健性修复；当前测试为 50 个文件、365/365 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -152,34 +152,40 @@ Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归
     许可前，不得制作公开素材包、安装器或镜像发布。测试用户目录必须放在仓库
     外；当前 `.gitignore` 已排除 `.manual-userdata-*/`，这些目录仍不得进入
     Git。
-21. `smoke:voice` 是依赖仓库外 GPT-SoVITS/Faster Whisper 运行时、权重、训练
+21. `smoke:persona` 是依赖外部 OpenAI 兼容服务或用户自备凭据的可选本地
+    验收，不加入默认 `check` 或 CI。默认公开无密钥端点可能受限流、模型下线
+    或网络波动影响；密钥只能通过 `--api-key-env` 指定的环境变量读取，不得
+    写进命令行、日志或文档。脚本自动检查非空、内部提示词标记、错认角色、
+    低情绪控制措辞、技术关键词和多轮姓名/主题回忆；人格区分度、自然度、
+    技术正确性和共情质量仍须人工复核，不构成完整人格验收。
+22. `smoke:voice` 是依赖仓库外 GPT-SoVITS/Faster Whisper 运行时、权重、训练
     参考音频和 GPU 的可选本地验收，不加入默认 `check` 或 CI。它验证
     TTS→播放→WAV IPC→STT 引擎闭环与托管 PID 退出，不等于经过真实
     `getUserMedia`/`MediaRecorder` 的麦克风验收，也不证明逐字转写准确率、
     主观音质或长时间稳定性。STT 回到 `idle` 但无 `stt:result` 可能是空转录，
     必须按失败处理。
-21. 聊天、清空、设置更新和 STT 必须遵守受理顺序与会话代际。`send` 经会话
+23. 聊天、清空、设置更新和 STT 必须遵守受理顺序与会话代际。`send` 经会话
     队列受理，清空/设置/切角色取消在途回复时必须发 `chat:cancelled` 终态；
     renderer 在收到终态后恢复输入。STT 结果绑定捕获的会话代际，旧代际结果
     不得自动发送；语音对话结果必须等待当前回复结束后再发送，不能绕过忙碌锁。
-22. 全部 renderer IPC 入口必须先校验可信输出窗口主帧，再按运行时类型和有界
+24. 全部 renderer IPC 入口必须先校验可信输出窗口主帧，再按运行时类型和有界
     长度解析参数。子帧/未知 sender 的 `send` 忽略、`invoke` 拒绝；布尔值不得
     隐式转换，窗口矩形必须由有限数值组成且宽高非负，请求/模型/播放 ID、聊天
     文本和音频字节必须有上限。媒体权限只允许可信主帧的 `audio`，拒绝 video、
     音视频组合、unknown 或缺失字段；打包态忽略 `ELECTRON_RENDERER_URL`，
     开发 URL 只在未打包调试运行时使用。
-23. renderer 只能导入轻量角色族、模型分类和图标映射，不得经共享模块间接导入
+25. renderer 只能导入轻量角色族、模型分类和图标映射，不得经共享模块间接导入
     私有 persona 文本。修改角色或模型映射后必须让 `npm run check:bundle`
     检查生产构建的 `out/renderer/index.html`、JS 和 CSS；门禁失败时修正依赖
     边界，不得通过删减扫描标记或复制 persona 文本到 renderer 绕过。
-24. `smoke:microphone` 是依赖本机 Windows 默认输入/输出设备、GPT-SoVITS/
+26. `smoke:microphone` 是依赖本机 Windows 默认输入/输出设备、GPT-SoVITS/
     Faster Whisper 运行时、权重、参考音频和 GPU 的可选本地验收，不加入默认
     `check` 或 CI。它在系统现有授权下通过页面合成事件驱动真实按钮处理逻辑，验证真实
     `getUserMedia`、`MediaRecorder` Opus、轨道释放、IPC、Faster Whisper 和
     托管 PID 退出；独立系统播放器输出真实 GPT-SoVITS 声源，避免 Electron
     自身回放被默认回声消除抑制。该证据不等于真人语音、不同设备或噪声环境、
     长时间稳定性、逐字准确率、主观音质或真实物理鼠标/按键验收。
-25. `smoke:models` 与 `smoke:models:full` 都是依赖可见桌面 WebGL 的可选
+27. `smoke:models` 与 `smoke:models:full` 都是依赖可见桌面 WebGL 的可选
     程序验收，不加入默认 `check` 或 CI。`smoke:models` 快速逐套驱动现有
     模型按钮，核对唯一运行时 `Live2DModel`、运行时 motions/expressions
     与各 `model.json` 一致、透明页面截图含足量彩色可见像素，并播放一套
@@ -210,6 +216,7 @@ npm run smoke:electron
 npm run smoke:models
 npm run smoke:models:full
 npm run fault:electron
+npm run smoke:persona
 npm run smoke:voice -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
 ```
@@ -693,7 +700,7 @@ Windows 沙箱内构建可能因 `out/` 删除触发 `EPERM`；这不是代码�
 合并为 `dd221e86ef542f11d3b790d29590b20be5705b88`；全量模型验收随后经
 PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 故障注入等待稳健性随后经 PR #6 合并为 `b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`。
-当前完整门禁为 49 个文件、359/359 项。
+当前分支完整门禁为 50 个文件、365/365 项。
 
 2026-12-22 交付分支完成 GitHub Actions Node.js 24 运行时升级与 CI 等待稳健性：
 
@@ -719,6 +726,23 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 
+2026-12-22 人格场景 smoke 工具在独立分支落地：
+
+- 新增 `scripts/persona-quality-smoke.ts`、`scripts/personaQuality.ts`、
+  `npm run smoke:persona` 与 5 个校验测试，覆盖五角色低情绪、JavaScript
+  技术问答和三步多轮记忆场景；自动检查只覆盖结构/边界信号，真实输出仍需
+  人工复核。
+- Provider 增加可选 `stream`（默认 `true`）和 `sessionHeader`（默认
+  `true`），空 API Key 不再发送空 `Authorization`；产品默认流式和
+  `x-opencode-session` 行为不变。
+- 本地类型检查、50 个测试文件 365/365 项、模型引用、Python、生产构建、
+  bundle 隐私与严格 CSP 门禁通过；一次性本地 mock 已验证 CLI 请求、JSON
+  解析和结构断言链路。
+- 原公开端点当时对真实场景请求返回 HTTP 400
+  `Invalid model or alias: "openai/gpt-6-luna:classic"`，匿名层另有限流，
+  未取得真实 LLM 样本；不得把该分支写成五角色人格验收通过。详见
+  `docs/acceptance/2026-12-22-persona-smoke.md`。
+
 ## 文档索引
 
 - `HANDOFF.md`：新对话的首选入口，记录当前状态、验证边界和下一步。
@@ -731,6 +755,8 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   Faster Whisper 和隔离 Electron 语音闭环验收。
 - `docs/acceptance/2026-12-20-real-microphone.md`：当前最近一次隔离 Electron
   真实麦克风权限、Opus 录音、IPC、Faster Whisper 和进程退出验收。
+- `docs/acceptance/2026-12-22-persona-smoke.md`：真实 LLM 人格场景 smoke
+  的本地验证、公开端点受阻状态和适用边界。
 - `docs/acceptance/2026-12-20-system-pointer-input.md`：当前最近一次隔离
   Electron Win32 系统命中、面板拖动/缩放/关闭、穿透恢复和后台窗口实际点击
   验收。
