@@ -666,7 +666,11 @@ Faster Whisper 返回文本。脚本随后停用 TTS 并关闭 Electron，按监
 26 个模型按钮，读取当前 Ticker 中的唯一 `Live2DModel` 和内部模型定义，
 核对 motions/expressions 数量与对应 `model.json` 一致；再通过
 `Page.captureScreenshot` 的透明 PNG 在 renderer 内解码可见像素与包围盒，
-并点击当前模型的首条真实动作。它只覆盖逐套加载、材质可见渲染、元数据数量
-和一条动作，不逐条播放全部 motions/expressions，也不替代主观画质、OBS、
-硬件输入或稳定性验收。记录见
-`docs/acceptance/2026-12-20-model-visual-smoke.md`。
+并点击当前模型的首条真实动作。`npm run smoke:models:full` 在同一隔离框架中
+逐条调用真实 `Live2DModel.motion(group, index, 3)` 与
+`Live2DModel.expression(index)`，核对加载、当前 group/index/expression，
+并对每一项抓取裁剪后的透明采样帧；当前覆盖 2534 条 motion 规格、696 个
+expression、共 3230 个帧。两个命令均为可选可见桌面 WebGL 验收，不替代
+每条动作完整时长与逐帧转场质量、主观画质、OBS、硬件输入或稳定性验收。
+记录见 `docs/acceptance/2026-12-20-model-visual-smoke.md` 与
+`docs/acceptance/2026-12-20-full-model-visual-smoke.md`。

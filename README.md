@@ -59,6 +59,7 @@ npm run check
 npm run check:bundle
 npm run smoke:electron
 npm run smoke:models
+npm run smoke:models:full
 npm run fault:electron
 npm run smoke:voice -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
@@ -80,9 +81,12 @@ Whisper 依赖、权重或 GPU 环境已验收。
 点击 26 个模型按钮，核对唯一当前 `Live2DModel`、有效包围盒、运行时 motions/
 expressions 数量与各自 `model.json` 一致；再解码透明页面截图，要求彩色的
 非透明角色像素处于合理范围，并逐套点击首条动作确认状态更新。该命令是可选的
-可见桌面 WebGL 验收，不加入默认 `check` 或 CI；它不逐条播放全部动作/表情，
-也不替代物理输入、OBS 输出或长时间稳定性验收。详细结果见
-`docs/acceptance/2026-12-20-model-visual-smoke.md`。
+可见桌面 WebGL 验收，不加入默认 `check` 或 CI。`smoke:models:full` 进一步
+逐条启动全部 motion 规格、应用全部 expression，并检查每一项后的裁剪可见
+采样帧；它不证明每条动作完整时长、完整转场逐帧质量、主观画质，也不替代
+物理输入、OBS 输出或长时间稳定性验收。详细结果见
+`docs/acceptance/2026-12-20-model-visual-smoke.md` 与
+`docs/acceptance/2026-12-20-full-model-visual-smoke.md`。
 
 `smoke:voice` 需要本机 GPT-SoVITS 运行时、五套权重、训练参考音频和 GPU。
 它用隔离目录和本机 mock LLM 启动真实生产 Electron，将 GPT-SoVITS 合成并

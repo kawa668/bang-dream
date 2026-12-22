@@ -2,8 +2,9 @@
 
 更新时间：2026-12-20
 仓库：`https://github.com/kawa668/bang-dream.git`
-主线：`main` / `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`
-已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）
+主线：`main` / `dd221e86ef542f11d3b790d29590b20be5705b88`
+已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
+`#4`（`https://github.com/kawa668/bang-dream/pull/4`）
 
 ## 一、先读结论
 
@@ -13,21 +14,21 @@
 投影、聊天/STT 命令终态和语音进程生命周期治理、自动化门禁与最小生产冒烟、
 真实 Electron 故障注入、IPC/媒体边界收口、renderer 私有 persona 隔离、
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
-真实麦克风权限/Opus 录音声学输入闭环已在交付分支落地、验证并提交；其余复盘风险、
-真人/多设备/噪声与长稳验收和产品决策尚未处理”的阶段。PR #3 已合并进入
-`main`；合并后的 CI 暴露一个测试清理与关系后台写入的 Windows 时序竞态，
-后续修复已增加关系提交收敛等待与确定性回归测试。
+真实麦克风权限/Opus 录音声学输入闭环、26 套模型逐套渲染及全部
+motions/expressions 采样帧验收已在交付分支落地并验证；其余复盘风险、
+真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
+阶段。PR #3 与修复测试清理竞态的 PR #4 均已合并进入 `main`。
 
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
-  合入当前主线 `b6d6a30`。
+  合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为当前 `main` `dd221e8`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
 - 合并后的 `main` push run `50631287976` 在 `Test` 阶段失败：
   `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
   Windows 偶发 `ENOTEMPTY`。后续提交增加
-  `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试；本地完整
-  门禁为 49 个测试文件、359/359 项通过。
+  `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试，经 PR #4
+  合入 `main`；当前本地完整门禁为 49 个测试文件、359/359 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -159,8 +160,10 @@
 - `npm run smoke:models` 在隔离生产 Electron 中逐套驱动 manifest 的 26 个
   模型按钮，核对唯一 `Live2DModel`、运行时 motions/expressions 数量与各自
   `model.json` 一致，解码透明页面截图确认足量非透明/彩色像素和合理包围盒，
-  并逐套播放首条现有动作确认状态更新；结果 26/26 通过，临时目录 `0` 遗留。
-  它不逐条播放全部动作/expression，也不替代主观视觉、OBS、硬件输入或长稳。
+  并逐套播放首条现有动作确认状态更新。`npm run smoke:models:full` 另逐条
+  启动 2534 条 motion 规格、应用 696 个 expression 并检查 3230 个裁剪采样帧；
+  两个命令均为可选验收，临时目录 `0` 遗留。全量采样不等于完整时长播放、
+  逐帧无穿模、主观视觉、OBS、硬件输入或长稳验收。
 
 注意：`characterFamilies.ts` 位于共享目录，只是角色族、默认模型和模型映射；
 私有 persona 仍保留在 `characterPersonas.ts` 供主进程提示词组装和测试使用。
@@ -186,6 +189,9 @@
 - `smoke:models`：26 套模型逐套实际加载并在透明页面 PNG 中检测到足量彩色
   不透明角色像素；运行时 motions 为 `42..107`、expressions 元数据为
   `18..29`，均与对应 `model.json` 精确一致；26 套首条动作均被接受。
+- `smoke:models:full`：26 套模型 1303 个 motion group、2534/2534 条 motion
+  规格与 696/696 个 expression 逐项启动/应用成功，3230 个裁剪采样帧全部
+  通过；最弱帧为 alpha `28645`、opaque `27981`、color `11317` 像素。
 
 最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
@@ -400,9 +406,10 @@ DPI、26 套模型逐一拖动或 OBS 输出像素。本阶段未修改源码，
 新增可选命令 `npm run smoke:models` 与 `scripts/model-visual-smoke.ts`，复用
 `electronHarness` 在仓库外临时 `--user-data-dir` 启动 `out/` 生产 Electron：
 
-- 逐套点击 manifest 中 26 个现有 `[data-model-id]` 模型按钮，等待按钮、
-  `#panel-model` 和服装状态一致；每次要求 Ticker 中恰有 1 个当前
-  `Live2DModel`、包围盒有效、WebGL 未丢失且无 fatal。
+- 逐套点击 manifest 中 26 个现有 `[data-model-id]` 模型按钮，等待切换后的
+  新运行时 `Live2DModel` 对象、活动按钮、`#panel-model` 和当前模型动作
+  按钮全集一致；每次要求 Ticker 中恰有 1 个当前 `Live2DModel`、包围盒有效、
+  WebGL 未丢失且无 fatal。
 - 运行时 motions 定义数按角色覆盖 `42..107`，expressions 元数据覆盖
   `18..29`；脚本从对应源 `model.json` 读取预期数量并逐套要求精确相等。
 - 通过 CDP `Page.captureScreenshot` 得到透明页面 PNG，并在 renderer 内经
@@ -418,11 +425,35 @@ DPI、26 套模型逐一拖动或 OBS 输出像素。本阶段未修改源码，
   Electron 正常关闭，临时目录 `0` 遗留。期间修正过一次测试脚本选择器：
   初版误点动作分类折叠标题，改为真实 `.action-buttons button` 后通过；未改
   产品代码。
-- 边界：每套只实际播放首条动作，不是全部 motions 的逐动作视觉验收；
-  expressions 只核对运行时元数据数量及静态引用，不逐条应用 696 个
+- 当时该快速阶段每套只实际播放首条动作，不是全部 motions 的逐动作视觉
+  验收；expressions 只核对运行时元数据数量及静态引用，未逐条应用 696 个
   expressions；也不替代主观画质、逐帧动作质量、物理输入、OBS 或长稳。
   该命令不加入默认 `check`/CI。新增脚本后 `npm run check` 通过：49 个测试
   文件、358/358 项测试、3334 个模型引用、构建和 bundle/CSP 门禁全部通过。
+
+### 2026-12-20 全量 motions 与 expressions 采样帧
+
+在快速命令之外新增可选 `npm run smoke:models:full`，复用同一隔离生产
+Electron 框架和 manifest/model.json 校验：
+
+- 逐模型按源 `model.json` 核对排序后的 group、组内规格数、总规格数、
+  expression 数和动作按钮数；快速模式继续保留唯一模型、整页透明像素与
+  首条真实 UI 动作。
+- 对全部 2534 条 motion 规格执行 `stopAllMotions()` 后调用真实
+  `Live2DModel.motion(group, index, 3)`，要求返回 true、已加载、playing 且
+  running group/index 精确匹配；对 696 个 expression 调用真实
+  `Live2DModel.expression(index)`，要求已加载且 currentExpression 索引匹配。
+- 每项等待 100 ms 后，以模型包围盒加 48 CSS px、0.5 缩放抓取透明 PNG，
+  要求 alpha≥5000、opaque≥4000、color≥1500、bright≥4000、可见包围盒至少
+  60×150，且无 WebGL 丢失或 fatal。
+- 最终输出：`models=26, motionGroups=1303, motions=2534/2534,
+  expressions=696/696, visualFrames=3230, minFrameAlpha=28645,
+  minFrameOpaque=27981, minFrameColor=11317, allActions=true,
+  tempCleaned=true`。Electron 进程与隔离临时目录均为 0 遗留。
+- 完整记录见 `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。该证据
+  证明每个 motion/expression 能启动或应用并产生一个可见采样帧，不证明每条
+  motion 播放到自然结束、完整转场逐帧无穿模、主观画质、OBS 像素、物理硬件
+  输入或长稳；命令不进入默认 `check`/CI。
 
 ### 历史完整门禁
 
@@ -518,8 +549,10 @@ PR #2 合并后的远端 Windows `Check` 运行 `46400180716` 记录为成功。
   隔离生产 Electron 已由 Win32 系统级指针验收覆盖右键、拖动、缩放、关闭、
   透明命中与后台实际点击；人类手持硬件输入和多显示器混合 DPI 仍未形成证据。
 - `smoke:models` 已逐套确认 26 套模型实际加载、可见彩色像素、运行时 motions/
-  expressions 数量与首条动作；全部 motions 的逐条视觉、逐 expression 播放、
-  真人/多设备/噪声/长稳、人类硬件输入和长时间稳定性仍未形成完整证据。
+  expressions 数量与首条动作；`smoke:models:full` 另行逐条确认 2534 条
+  motion 规格和 696 个 expression 的启动/应用状态及 3230 个裁剪采样帧。
+  每条动作完整时长播放、完整转场逐帧无穿模/裁切、主观画质、真人/多设备/
+  噪声、人类硬件输入和长时间稳定性仍未形成完整证据。
   `smoke:voice` 覆盖实际 TTS/STT 引擎与 IPC 闭环，`smoke:microphone`
   覆盖本机默认设备、页面合成输入和真实声学采集/转写。
 - 新增模型引用门禁只保证仓库当前文件引用存在且路径安全，不会制造或验证
@@ -556,9 +589,10 @@ docs/acceptance/2026-12-02-relationship-memory.md
   `smoke:voice` 中完成 TTS→IPC→STT 闭环；真实权限处理器、48 kHz 单声道
   麦克风、Opus 压缩、IPC 和 Faster Whisper 已由同日 `smoke:microphone`
   在默认设备上完成声学闭环。26 套模型逐套渲染和首条动作已由同日
-  `smoke:models` 覆盖；真人、噪声/多设备/距离、人类手持硬件输入、真实 LLM
-  低情绪/技术问答/多轮连续性、全部动作/expression 实播和长时间 GPU/内存
-  稳定性未完成。
+  `smoke:models` 覆盖，全部 motion 规格/expression 的启动/应用与单帧可见性
+  由 `smoke:models:full` 覆盖；真人、噪声/多设备/距离、人类手持硬件输入、
+  真实 LLM 低情绪/技术问答/多轮连续性、动作完整时长与逐帧画质和长时间
+  GPU/内存稳定性未完成。
 - 这些未验证项与复盘发现的代码缺陷是两类问题，不能互相替代。
 
 ## 六、工作区与数据边界
@@ -651,11 +685,16 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 13. **[交付分支已完成并提交] 26 套模型逐套渲染与首条动作：** 新增
     `smoke:models`，在隔离生产 Electron 中逐套加载、核对运行时 motions/
     expressions 与模型 JSON 数量、解码截图可见像素并播放首条动作，26/26
-    通过；详见 `docs/acceptance/2026-12-20-model-visual-smoke.md`。未逐条
-    播放全部动作/expression，也未替代主观画质或长稳。
-14. **下一步语音验收：** 真人语音、多设备/噪声/距离、长时连续输入、主观
+    通过；详见 `docs/acceptance/2026-12-20-model-visual-smoke.md`。
+14. **[交付分支已完成并提交] 全部 motions/expressions 采样帧：**
+    新增 `smoke:models:full`，逐条启动 2534 条 motion 规格、应用 696 个
+    expression 并检查 3230 个裁剪可见帧，26/26 模型全部通过；实现提交为
+    `ffa7cfe`，文档随交付分支提交；详见
+    `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。未覆盖每条动作
+    完整时长、完整转场逐帧质量、主观画质或长稳。
+15. **下一步语音验收：** 真人语音、多设备/噪声/距离、长时连续输入、主观
     音质、逐字准确率统计和长时间 GPU/内存稳定性。
-15. **产品与发布：** 只有明确要求后才做双窗口隔离、安装器、更新、签名、
+16. **产品与发布：** 只有明确要求后才做双窗口隔离、安装器、更新、签名、
    LFS 或分发；模型许可证是前置条件。
 
 保留现有小型 Electron、主进程独占、原子 JSON、关系成功-only、请求 generation
@@ -681,7 +720,8 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 8. `docs/acceptance/2026-12-20-real-microphone.md`
 9. `docs/acceptance/2026-12-20-system-pointer-input.md`
 10. `docs/acceptance/2026-12-20-model-visual-smoke.md`
-11. `docs/acceptance/2026-12-02-relationship-memory.md`
+11. `docs/acceptance/2026-12-20-full-model-visual-smoke.md`
+12. `docs/acceptance/2026-12-02-relationship-memory.md`
 
 `docs/superpowers/specs/` 和 `plans/` 只用于追溯历史。
 
@@ -699,7 +739,8 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
   需保留人工硬件回归边界。
 - 不要把 `smoke:models` 的像素统计和首条动作说成全部 motions/expressions
   的逐条视觉验收，也不要把运行时 expressions 元数据数量说成逐条已播放；
-  当前只逐套验证材质可见渲染、元数据数量和一条真实动作。
+  全量逐项状态与单帧可见性以 `smoke:models:full` 为准。也不要反过来说
+  全量模式已经验证每条 motion 完整时长、完整转场逐帧质量、主观画质或长稳。
 - 不要把损坏关系恢复说成启动时立即写回；当前是内存空记录，首次成功提交
   才生成新文件。
 - 不要把角色切换清空聊天历史改成清空关系记忆。

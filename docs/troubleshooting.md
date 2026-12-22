@@ -612,9 +612,15 @@ GPU process isn't usable. Goodbye.
   WebGL 丢失或 fatal；透明页面截图解码后的最弱指标为 alpha 130339、
   opaque 127893、彩色 58822、较亮 105970 像素。运行时 motions 定义数
   `42..107`、expressions 元数据数 `18..29` 与各自 `model.json` 精确一致；
-  26 套首条现有动作均经真实动作按钮和 IPC 接受并更新精确状态。它不逐条
-  播放全部 motions 或应用全部 expressions，也不证明主观画质、逐帧动作质量、
-  OBS 输出或长时间稳定性；命令不进入默认 `check`/CI。
+  26 套首条现有动作均经真实动作按钮和 IPC 接受并更新精确状态。该快速
+  命令只覆盖逐套加载、元数据和首条动作；命令不进入默认 `check`/CI。
+- `smoke:models:full` 随后在同日以隔离生产 Electron 逐条覆盖 26 套模型的
+  1303 个 motion group、2534/2534 条 motion 规格与 696/696 个 expression：
+  每项要求真实运行时启动/应用成功、加载与当前 group/index/expression 匹配，
+  并检查裁剪透明 PNG 的 alpha/opaque/color/bright 像素和包围盒。
+  3230 个采样帧全部通过，最弱为 alpha 28645、opaque 27981、color 11317。
+  每个 motion/expression 只有一个采样帧，不等于播放到自然结束或逐帧无穿模，
+  也不证明主观画质、OBS 输出或长时间稳定性；同样不进入默认 `check`/CI。
 - `fault:electron` 最新构建以 `CI=true` 实跑通过 15 个场景，覆盖配置与关系
   根/单角色 schema 损坏恢复、聊天跨重启展示与上下文隔离、CDP 阻断生产模型
   请求后的同族回退提交、错配历史启动隔离、慢 SSE 取消与续聊、真实原子写屏障
@@ -772,7 +778,8 @@ GPU process isn't usable. Goodbye.
   `dispose()` 并等待该尾部收敛。生产 `send()` 的返回时机与无阻塞语义不变。
 - 新增带受控 Promise gate 的确定性回归测试，确认空闲等待会阻塞到尾部提交
   真正完成。修复后完整门禁为 49 个文件、359/359 项测试通过，控制器文件
-  连续重复运行 20 次通过。
+  连续重复运行 20 次通过；修复经 PR #4 合并为当前 `main` `dd221e8`，
+  远端 Windows CI 通过。
 
 排查顺序：
 

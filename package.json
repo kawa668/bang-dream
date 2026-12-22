@@ -15,6 +15,7 @@
     "check": "npm run typecheck && npm run check:models && npm run check:python && npm run test && npm run build && npm run check:bundle",
     "smoke:electron": "tsx scripts/smoke-electron.ts",
     "smoke:models": "tsx scripts/model-visual-smoke.ts",
+    "smoke:models:full": "tsx scripts/model-visual-smoke.ts --full",
     "smoke:voice": "tsx scripts/voice-smoke-electron.ts",
     "smoke:microphone": "tsx scripts/voice-smoke-electron.ts --source microphone",
     "fault:electron": "tsx scripts/fault-injection-electron.ts",
