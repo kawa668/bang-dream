@@ -779,6 +779,24 @@ renderer 私有 persona 隔离随后也在工作区落地并验证：
   `MediaRecorder`，也不评估主观音质、噪声环境、长时间显存/内存稳定性或
   真实麦克风授权。证据见 `docs/acceptance/2026-12-20-real-voice.md`。
 
+真实语音重复 soak 随后也作为可选本地验收入口落地：
+
+- 新增 `npm run smoke:voice:soak -- --voice <VoiceId>`，默认
+  `--rounds 12 --sample-interval-ms 2000`；轮次允许 `1..100`，采样间隔允许
+  `1000..60000` 毫秒。`smoke:voice` 和 `smoke:microphone` 默认单轮行为不变，
+  soak 只支持 `--source engine`。
+- 同一隔离 Electron 会话内按轮次顺序完成 mock LLM、真实 GPT-SoVITS 合成与
+  播放、WAV IPC 回送和 Faster Whisper 转写；每轮使用独立聊天/STT 请求 ID，
+  并等待 `chat:complete`、播放结束和转录结果后再进入下一轮。
+- 采样覆盖 Electron CDP 根进程及其直接子进程、托管 TTS/STT PID；报告这些
+  进程的工作集、私有内存以及 `nvidia-smi --query-compute-apps` 中可映射到
+  受控 PID 的计算显存。工作集之和未消除共享页，GPU 记录无法映射 PID 时
+  明确报告 `n/a`。
+- 该命令是重复回合与基础资源观察入口，不设置内存泄漏阈值，也不把 12 轮
+  短时运行表述为长时间稳定性、GPU 显存稳定性、真人/多设备/噪声、逐字
+  准确率或主观音质验收。若叶睦 12/12 轮实测与边界见
+  `docs/acceptance/2026-12-22-voice-soak.md`。
+
 真实默认设备麦克风声学输入随后也已在隔离生产 Electron 中验证：
 
 - 新增 `npm run smoke:microphone -- --voice <VoiceId>`。独立系统播放器从

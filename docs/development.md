@@ -87,6 +87,7 @@ npm run smoke:models
 npm run smoke:models:full
 npm run fault:electron
 npm run smoke:voice -- --voice 若叶睦
+npm run smoke:voice:soak -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
 ```
 
@@ -95,12 +96,13 @@ Vitest 测试、生产构建和 renderer bundle 门禁。`check:bundle` 扫描
 `out/renderer/index.html`、JS 和 CSS，拒绝 `CHARACTER_PERSONAS` 私有文本
 进入前端产物，并解析生产 HTML 的 CSP 元标签，确认其与严格生产策略完全
 一致。`smoke:electron`、`smoke:models`、`smoke:models:full`、
-`fault:electron`、`smoke:voice` 与 `smoke:microphone` 会启动真实 Electron
+`fault:electron`、`smoke:voice`、`smoke:voice:soak` 与 `smoke:microphone`
+会启动真实 Electron
 窗口，因此不包含在 `check` 中；应先完成构建，再分别运行。两个模型视觉命令
 还要求可见桌面 WebGL；`smoke:voice`
-与 `smoke:microphone` 还要求本机 GPT-SoVITS/Faster Whisper 依赖、权重、
-参考音频和 GPU，`smoke:microphone` 另外依赖本机默认扬声器与麦克风，默认
-不进入 CI。
+、`smoke:voice:soak` 与 `smoke:microphone` 还要求本机 GPT-SoVITS/
+Faster Whisper 依赖、权重、参考音频和 GPU，`smoke:microphone` 另外依赖
+本机默认扬声器与麦克风，默认不进入 CI。
 
 当前测试覆盖方向：
 
@@ -252,6 +254,14 @@ GPT-SoVITS 合成、renderer 播放、WAV 经 IPC 回送和 Faster Whisper
 退出，临时目录无遗留；详细字节数、转录和边界见
 `docs/acceptance/2026-12-20-real-voice.md`。该验收没有经过真实麦克风或
 `MediaRecorder`，不能替代麦克风授权、噪声环境和长时间稳定性。
+
+2026-12-22 新增的 `smoke:voice:soak` 复用 engine 链路，在同一隔离 Electron
+中按 `--rounds` 顺序执行多轮独立请求，可用 `--sample-interval-ms` 采样
+Electron 根进程及直接子进程、托管 TTS/STT 的工作集、私有内存和可映射的
+`nvidia-smi` 计算显存。默认 12 轮、每 2 秒采样；本轮未设置泄漏阈值，GPU
+无法映射 PID 时报告 `n/a`。已完成的 12 轮若叶睦结果见
+`docs/acceptance/2026-12-22-voice-soak.md`，不等于长时间或真人/多设备/
+噪声验收。
 
 2026-12-20 新增的 `smoke:microphone` 进一步在隔离生产 Electron 中通过页面
 合成事件驱动现有麦克风按钮，实际执行真实权限处理器和
@@ -503,6 +513,17 @@ npm run smoke:microphone -- --voice 若叶睦
 播放器是为避免 Electron 自身播放被 Chromium 默认 AEC 抑制；`echoCancellation`、
 `noiseSuppression`、`autoGainControl` 仍保持 `{audio:true}` 的生产默认值。
 该测试依赖默认音频硬件，仍需真人、多设备、噪声与长时间验收。
+
+同一隔离 engine 会话的多轮 soak 入口为：
+
+```powershell
+npm run smoke:voice:soak -- --voice 若叶睦
+```
+
+其默认参数为 `--rounds 12 --sample-interval-ms 2000`。`--rounds` 允许
+`1..100`，采样间隔允许 `1000..60000` 毫秒；只支持 `--source engine`。
+每轮各自完成 mock LLM、真实 TTS 播放、WAV IPC 回送和 Faster Whisper 转录，
+采样不改变单轮 `smoke:voice` 的默认输出。
 
 ## 配置和 API Key
 

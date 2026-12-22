@@ -70,6 +70,7 @@
 | Electron 生产冒烟 | 已实现 + 本地验证 | 隔离临时 `--user-data-dir` 启动构建，通过 CDP 核对 renderer、preload/IPC、26 个模型按钮、Pixi/WebGL、当前模型、严格 CSP 和内联脚本拦截；不检查像素，不替代物理输入和真实语音验收 |
 | Electron 真实故障注入 | 已实现 + 本地/CI 环境双次验证 | 隔离临时 userData 共验证 15 类场景：配置/关系根与单角色 schema 恢复、聊天跨重启上下文隔离、CDP 阻断模型请求后的同族回退、错配启动恢复、慢 SSE 取消与续聊、真实原子写屏障成功/失败、旧 STT 代际、外部语音服务存活、真实 Python 解释器受控提前退出、启动挂起终止、运行中服务强制终止、TTS 启停交错和语音端口复用；不覆盖实际 GPT-SoVITS/Faster Whisper 依赖、权重、GPU 推理、物理输入或像素 |
 | Electron 真实语音闭环 | 已实现 + 本机真实验收 | `smoke:voice` 在隔离生产 Electron 中逐套验证五个 GPT-SoVITS 音色、真实 WAV 播放、IPC 回送和 Faster Whisper `large-v3-turbo` 非空转录，并确认 TTS 停用和 Electron 退出后的 PID 清理；不使用真实麦克风，不证明逐字准确率、主观音质或长时间稳定性 |
+| Electron 语音重复 soak | 已实现 + 本机单音色验收 | `smoke:voice:soak` 复用 engine 闭环，在同一隔离 Electron 中顺序执行可配置轮次并每轮使用独立请求 ID；若叶睦完成 12/12 轮转写且含锚词 `こんにちは`，TTS/STT PID 均退出。默认每 2 秒采样 Electron 根/直接子进程与托管 Python 进程的工作集、私有内存和可映射的 `nvidia-smi` 计算显存；工作集之和未消除共享页，不设泄漏阈值，GPU 不可映射时报告 `n/a`，不能外推为长稳、真人、多设备或噪声验收 |
 | Electron 真实麦克风声学输入 | 已实现 + 本机默认设备验收 | `smoke:microphone` 在系统现有授权下用独立系统播放器输出真实 GPT-SoVITS 固定句，通过页面合成事件触发现有麦克风按钮，验证一次真实 `getUserMedia({audio:true})`、48 kHz 单声道设备、非静音 Opus `MediaRecorder`、轨道释放、IPC 到 Faster Whisper、结果进入输入框和 TTS/STT PID 退出；未重置 Windows 隐私开关或验证首次授权/拒绝弹窗，也不是物理按键、真人、多设备/噪声或长时间稳定性验收 |
 | Electron Win32 系统级指针输入 | 已实现 + 系统级实机验收 | 隔离生产 Electron 中由 `SetCursorPos`/`mouse_event` 经 OS 命中完成模型右键、面板拖动/缩放/关闭、过程外拦截与释放后穿透恢复；后台原生 WinForms 探针收到真实点击，输出矩形始终 `0,0,1708,1020`；不是 CDP 合成事件，也不是人类手持硬件鼠标验收 |
 | Electron 26 套模型逐套渲染 | 已实现 + 本机逐套与全量采样验收 | `smoke:models` 逐套核对唯一运行时模型、motions/expressions 与各自 JSON 一致、透明截图可见像素和首条 UI 动作；`smoke:models:full` 逐条启动 2534 条 motion 规格、应用 696 个 expression，并检查 3230 个裁剪可见帧，最弱 alpha/opaque/color 为 `28645/27981/11317`；不证明每条动作完整时长、逐帧转场质量或主观画质，不替代 OBS/长稳/硬件输入 |
@@ -205,6 +206,17 @@
   真人、多设备/噪声或长稳验收。同构建回归 `smoke:voice -- --voice 若叶睦`
   得到 359724 字节合法 WAV、完整固定句，TTS/STT PID 均退出。证据见
   `docs/acceptance/2026-12-20-real-microphone.md`。
+- 2026-12-22 `smoke:voice:soak -- --voice 若叶睦` 在同一隔离生产 Electron
+  中完成 12/12 轮真实 GPT-SoVITS→播放→WAV IPC→Faster Whisper 转写，每轮
+  使用独立请求 ID 并断言锚词 `こんにちは`，最终 WAV 428844 字节。按默认每
+  2 秒采样 36 次：工作集首值 4556.1 MiB、峰值 4604.4 MiB；私有内存首值
+  11154.1 MiB、末值 11250.1 MiB、峰值 11658.7 MiB、差值 `+95.9 MiB`；
+  `nvidia-smi` 无可映射到受控 PID 的计算显存记录，报告 `n/a`。TTS PID
+  `30184` 与 STT PID `28356` 均退出，总耗时 147884 ms。工作集之和可能
+  包含共享页且未设置泄漏阈值；该 12 轮、单音色、固定合成句和 mock LLM
+  结果不构成数小时稳定性、内存泄漏、GPU 显存稳定性、真人/多设备/噪声、
+  逐字准确率或主观音质验收。证据见
+  `docs/acceptance/2026-12-22-voice-soak.md`。
 - 2026-12-20 另行完成隔离生产 Electron 的 Win32 系统级指针输入验收：
   `SetCursorPos`/`mouse_event` 经 Windows 命中测试，在模型中心将扩展样式由
   `0x80028` 切换为 `0x8` 并打开控制面板；系统左键将面板从 `x=1049.59`
@@ -317,9 +329,10 @@
 验证，真实 Electron 写屏障、托管进程受控提前退出、启动挂起终止、运行中
 强制退出、TTS 启停交错、端口复用、schema 恢复、跨重启上下文和模型请求
 回退注入已完成；五套真实 GPT-SoVITS 权重、Faster Whisper 模型、GPU 推理和
-托管 PID 退出已由 `smoke:voice` 验证，本机默认扬声器/麦克风的权限、Opus
-录音和声学转写另由 `smoke:microphone` 验证一次，Win32 系统级指针输入由
-隔离生产 Electron 验收，26 套模型逐套渲染和首条动作由 `smoke:models`
-验收，全部 motion 规格/expression 的启动/应用状态与单采样帧由
-`smoke:models:full` 验收。下一阶段是真人、多设备/噪声/距离、长时间稳定性、
-人类手持硬件输入、动作完整时长/逐帧画质以及仍未决定的产品和发布范围。
+托管 PID 退出已由 `smoke:voice` 验证，`smoke:voice:soak` 另行完成单音色
+12 轮重复闭环与基础进程内存采样，本机默认扬声器/麦克风的权限、Opus 录音和
+声学转写另由 `smoke:microphone` 验证一次，Win32 系统级指针输入由隔离生产
+Electron 验收，26 套模型逐套渲染和首条动作由 `smoke:models` 验收，全部
+motion 规格/expression 的启动/应用状态与单采样帧由 `smoke:models:full`
+验收。下一阶段是真人、多设备/噪声/距离、数小时长时间稳定性、人类手持硬件
+输入、动作完整时长/逐帧画质以及仍未决定的产品和发布范围。
