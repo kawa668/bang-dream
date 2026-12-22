@@ -64,7 +64,7 @@
 | 语音/STT 端口清理 | 已实现 + 已验证 | 正常关闭后 9880/9881 关闭 |
 | Windows 安装器 | 未实现 | 当前只有 `out/` 构建目录 |
 | 自动更新 | 未实现 | 无 updater |
-| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；使用 `actions/checkout@v7`、`setup-node@v7`、`setup-python@v7` 的 Node.js 24 运行时。PR #3 后的测试清理竞态经 PR #4 修复，全量模型视觉验收经 PR #5 合并为 `26c8b1f`；action 升级分支 push/PR runs `50938506318`/`50938512337` 均通过且无 Node.js 20 弃用提示，异步文件/PID 条件等待上限为 30 秒 |
+| GitHub Actions/PR CI | 已实现 + 远端验证 | Windows 工作流现包含模型引用、Python 语法、构建、renderer bundle 隐私检查、Electron 冒烟和真实故障注入；使用 `actions/checkout@v7`、`setup-node@v7`、`setup-python@v7` 的 Node.js 24 运行时。PR #3 后的测试清理竞态经 PR #4 修复，全量模型视觉验收经 PR #5 合并为 `26c8b1f`；修复提交 `a2fea18` 的 push/PR runs `50940612434`/`50940617593` 均通过且无 Node.js 20 弃用提示，`waitForAsyncCondition` 与 `waitForPidFile` 条件等待上限均为 30 秒，时序断言使用 renderer 捕获事件时间 |
 | 完整 CSP | 已实现 + 自动化/生产冒烟验证 | 生产严格策略由 Vite 注入并经构建产物精确核对；Electron 冒烟确认策略生效且内联脚本被阻止；开发态只放宽 Vite 样式/HMR；PixiJS 通过官方 `@pixi/unsafe-eval@6.5.10` 兼容，未开放生产 `'unsafe-eval'` |
 | renderer 私有 persona 隔离 | 已实现 + 自动化验证 | `characterFamilies.ts` 拆分角色映射；renderer 依赖图不含 `characterPersonas`；`check:bundle` 扫描 3 个产物文件，96 条私有 persona 文本全部缺席；主进程提示词数据仍在 |
 | Electron 生产冒烟 | 已实现 + 本地验证 | 隔离临时 `--user-data-dir` 启动构建，通过 CDP 核对 renderer、preload/IPC、26 个模型按钮、Pixi/WebGL、当前模型、严格 CSP 和内联脚本拦截；不检查像素，不替代物理输入和真实语音验收 |
@@ -142,10 +142,12 @@
   清理竞态，修复增加 `waitForRelationshipIdle()`、清理前收敛和确定性 gate
   测试，并经 PR #4 合并为 `dd221e8`。PR #5 将全量模型视觉验收合并为当前
   `main` `26c8b1f`，合并后 run `50937505263` 通过。
-- GitHub Actions `checkout/setup-node/setup-python` 已升级到 v7；最新分支
-  push run `50938506318`（2m7s）和 PR run `50938512337`（2m14s）通过，
+- GitHub Actions `checkout/setup-node/setup-python` 已升级到 v7；修复提交
+  `a2fea18` 的 push run `50940612434` 和 PR run `50940617593` 通过，
   action 运行时弃用 annotation 已消失。`waitForAsyncCondition` 默认上限
-  提高到 30 秒；本地 `CI=true npm run fault:electron` 十五类场景通过。
+  为 30 秒，`waitForPidFile` 默认上限也为 30 秒；启动超时与 TTS 启停交错
+  断言使用 renderer 捕获事件时间，本地 `npm run typecheck` 与
+  `npm run fault:electron` 十五类场景通过。
 - 仅保留既有 `vendor/live2d.min.js` classic-script warning。
 - API Key endpoint origin 绑定、同源保留、跨源清密钥、新输入重绑定、旧配置
   迁移、陈旧内存绑定拒绝和设置页提示均有回归测试。

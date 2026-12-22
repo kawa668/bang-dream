@@ -537,11 +537,12 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
   `npm ci`、类型检查、模型引用、Python 语法、测试、构建、renderer bundle
   隐私检查、Electron 生产冒烟及真实故障注入。工作流使用
   `actions/checkout@v7`、`actions/setup-node@v7`、
-  `actions/setup-python@v7` 的 Node.js 24 运行时；最新分支 push run
-  `50938506318` 与 PR run `50938512337` 均通过且无 action 运行时弃用提示。
-  `fault-injection-electron.ts` 的异步文件/PID 条件默认等待为 30 秒，UI
-  事件 12 秒和 mock 请求 8 秒不变。当前 `main` 为 `26c8b1f`；本地完整门禁
-  为 49 个文件、359/359 项。
+  `actions/setup-python@v7` 的 Node.js 24 运行时；修复提交 `a2fea18` 的
+  push run `50940612434` 与 PR run `50940617593` 均通过且无 action 运行时
+  弃用提示。`fault-injection-electron.ts` 的 `waitForAsyncCondition` 和
+  `waitForPidFile` 默认等待均为 30 秒，启动超时与 TTS 启停交错断言使用
+  renderer 捕获事件时间；UI 事件 12 秒和 mock 请求 8 秒不变。当前 `main`
+  为 `26c8b1f`；本地完整门禁为 49 个文件、359/359 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

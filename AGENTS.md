@@ -698,11 +698,13 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`。当前完整门禁�
   `actions/setup-python@v7` 的公开 `action.yml` 均声明 `node24`；Windows
   工作流完成升级后，原 Node.js 20 action 弃用提示已消失。
 - `fault-injection-electron.ts` 的 `waitForAsyncCondition` 默认上限由 12 秒
-  提高到 30 秒，覆盖 Windows runner 上后台关系文件写回和受控 Python PID
-  文件启动的偶发慢 I/O；UI 事件 12 秒、mock 请求 8 秒、场景断言与失败语义
-  不变。本地 `CI=true npm run fault:electron` 十五类场景通过。
-- 分支 push 工作流 `50938506318`（2m7s）与 PR 工作流 `50938512337`
-  （2m14s）均通过，且最终运行无 action 运行时弃用 annotations。
+  提高到 30 秒，`waitForPidFile` 默认上限由 5 秒提高到 30 秒，分别覆盖
+  Windows runner 上后台关系文件写回和托管 Python PID 文件启动的偶发慢
+  I/O；两个受影响的启动时序断言改按 renderer 事件捕获时间计时，避免把
+  测试进程轮询文件延迟计入应用协议耗时。UI 事件 12 秒、mock 请求 8 秒、
+  业务阈值、场景断言与失败语义不变。本地类型检查和十五类故障注入通过。
+- 修复提交 `a2fea18` 的 push 工作流 `50940612434` 与 PR 工作流
+  `50940617593` 均通过，且无 action 运行时弃用 annotations。
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 

@@ -798,16 +798,22 @@ GPU process isn't usable. Goodbye.
 
 - 同提交的 push 与 pull_request 两套 Windows `Check` 中，一套通过而另一套
   在 `fault:electron` 的 `relationship-record-schema` 或
-  `managed-active-force-exit` 场景报 12 秒超时。
-- Electron/业务断言未先失败；同场景在另一个 runner 或本地 `CI=true` 下通过。
+  `managed-active-force-exit` 场景等待后台文件超时。
+- Electron/业务断言未先失败；同场景在另一个 runner 或本地运行下通过。
 
 已确认原因与处理：
 
-- 这些场景通过 `waitForAsyncCondition` 等待后台关系文件原子写回或真实 Python
-  托管进程启动后的 PID 文件；共享 Windows runner 的磁盘和进程启动偶发较慢。
-- 该 helper 的默认上限已提高到 30 秒，继续要求相同的文件内容、PID 和进程退出
-  断言；没有吞错或用固定 sleep 替代条件等待。
+- 关系记录场景通过 `waitForAsyncCondition` 等待后台文件原子写回，原默认上限
+  12 秒；托管 Python 场景通过 `waitForPidFile` 等待真实解释器写出启动 PID，
+  原默认上限 5 秒。共享 Windows runner 的磁盘和进程启动偶发较慢；例如 run
+  `50939629711` 的 `managed-active-force-exit` 在 5 秒后等待 active STT PID
+  文件超时，而同提交的 PR run 通过。
+- 两个 helper 的默认上限现已统一为 30 秒，继续要求相同的文件内容、PID 和
+  进程退出断言；没有吞错或用固定 sleep 替代条件等待。启动超时与 TTS 启停
+  交错断言改按 renderer 捕获事件时间计时，避免 runner 文件轮询延迟扭曲应用
+  协议耗时。
 - UI 事件等待仍为 12 秒，mock HTTP 请求仍为 8 秒；场景失败语义不变。
+- 修复提交 `a2fea18` 的 push/PR runs `50940612434`/`50940617593` 均通过。
 - 排查时应先比较同提交另一套 run 与失败步骤位置，不要把单次 runner 慢 I/O
   误判为关系持久化或语音进程逻辑回归；如果 30 秒仍失败，应按真实场景故障继续
   定位，不得继续盲目放宽。

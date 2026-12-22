@@ -175,7 +175,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
 
 ## 三、验证状态
 
-### 2026-12-20 最新验证摘要
+### 2026-12-22 最新验证摘要
 
 当前最新真实验收包含四项隔离生产 Electron 证据：
 
@@ -200,10 +200,12 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   验收实现提交 `ffa7cfe`、文档提交 `8fe661c` 已进入 `main` `26c8b1f`。
 - 2026-12-22 GitHub Actions 升级分支：`actions/checkout@v7`、
   `actions/setup-node@v7`、`actions/setup-python@v7` 均声明 `node24`；
-  最终 push run `50938506318`（2m7s）和 PR run `50938512337`（2m14s）
+  修复提交 `a2fea18` 的 push run `50940612434` 和 PR run `50940617593`
   全部通过且无 action 运行时弃用提示。`fault-injection-electron.ts` 的
-  `waitForAsyncCondition` 默认等待由 12 秒提高到 30 秒，本地 `CI=true`
-  十五类故障注入通过，UI 事件与 mock 请求超时不变。
+  `waitForAsyncCondition` 默认等待由 12 秒提高到 30 秒，`waitForPidFile`
+  默认等待由 5 秒提高到 30 秒；两个启动时序断言改用 renderer 事件捕获
+  时间，UI 事件 12 秒、mock 请求 8 秒和业务失败语义不变。本地类型检查与
+  十五类故障注入通过。
 
 最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
@@ -474,14 +476,16 @@ Electron 框架和 manifest/model.json 校验：
   `action.yml` 均声明 `node24`；分支远端运行不再出现旧 action 被强制运行在
   Node.js 24 的弃用 annotation。
 - PR #5 合并后的 `main`（`26c8b1f`）push run `50937505263` 已通过。
-  action 升级分支的 push run `50938506318`（2m7s）与 pull_request run
-  `50938512337`（2m14s）也全部通过。
-- GitHub Windows runner 曾两次让既有故障注入在 12 秒内等待后台关系文件
-  写回或托管 Python PID 文件超时，而同提交另一套 run 通过。`fault-injection-
-  electron.ts` 现将 `waitForAsyncCondition` 默认上限提高到 30 秒，继续要求
-  相同文件/进程断言；UI 事件 12 秒、mock 请求 8 秒和场景失败语义不变。
-- 本地 `npm run typecheck` 与 `CI=true npm run fault:electron` 十五类场景
-  通过；最新两套 Windows run 均通过且临时资源正常清理。
+- GitHub Windows runner 曾让既有故障注入在 12 秒内等待后台关系文件写回
+  超时；提高 `waitForAsyncCondition` 后，又一次在 5 秒内等待
+  `managed-active-force-exit` 的 active STT PID 文件超时，而失败提交的
+  另一套 run 通过。`fault-injection-electron.ts` 现同时将
+  `waitForPidFile` 默认上限提高到 30 秒；启动超时与 TTS 启停交错断言改按
+  renderer 捕获事件时间计时，避免把 runner 的文件轮询延迟误判为协议耗时。
+  业务阈值、UI 事件 12 秒、mock 请求 8 秒和场景失败语义不变。
+- 修复提交 `a2fea18` 的 push run `50940612434` 与 pull_request run
+  `50940617593` 均通过且临时资源正常清理；本地 `npm run typecheck` 与
+  `npm run fault:electron` 十五类场景也通过。
 
 ### 历史完整门禁
 
