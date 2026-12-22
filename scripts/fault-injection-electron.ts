@@ -2052,8 +2052,8 @@ async function injectManagedProcessActiveForceExit(
   config.voice.sttEndpoint = `http://127.0.0.1:${sttPort}`
   config.voice.gptSovitsDir = gptSovitsDir
   config.voice.trainingAudioDir = trainingAudioDir
-  config.voice.startupTimeoutMs = 5_000
-  config.voice.sttTimeoutMs = 5_000
+  config.voice.startupTimeoutMs = ASYNC_CONDITION_TIMEOUT_MS
+  config.voice.sttTimeoutMs = ASYNC_CONDITION_TIMEOUT_MS
   config.voice.sttTranscriptionTimeoutMs = 20_000
   await writeConfig(userDataDir, config)
 
@@ -2083,7 +2083,8 @@ async function injectManagedProcessActiveForceExit(
         && event.payload?.requestId === 'tts-active-start'
         && event.payload?.state?.runtimeState === 'idle'
       ),
-      'active TTS voice to become idle'
+      'active TTS voice to become idle',
+      ASYNC_CONDITION_TIMEOUT_MS
     )
     expectCondition(
       isProcessAlive(activeTtsPid),
@@ -2127,7 +2128,8 @@ async function injectManagedProcessActiveForceExit(
         && event.payload?.requestId === 'stt-active-start'
         && event.payload?.state?.runtimeState === 'transcribing'
       ),
-      'active STT to enter transcribing'
+      'active STT to enter transcribing',
+      ASYNC_CONDITION_TIMEOUT_MS
     )
     expectCondition(
       isProcessAlive(activeSttPid),
@@ -2384,8 +2386,8 @@ async function injectVoicePortReuse(
   config.voice.sttEndpoint = `http://127.0.0.1:${sttPort}`
   config.voice.gptSovitsDir = gptSovitsDir
   config.voice.trainingAudioDir = trainingAudioDir
-  config.voice.startupTimeoutMs = 5_000
-  config.voice.sttTimeoutMs = 5_000
+  config.voice.startupTimeoutMs = ASYNC_CONDITION_TIMEOUT_MS
+  config.voice.sttTimeoutMs = ASYNC_CONDITION_TIMEOUT_MS
   config.voice.sttTranscriptionTimeoutMs = 5_000
   await writeConfig(userDataDir, config)
 
@@ -2416,7 +2418,8 @@ async function injectVoicePortReuse(
         && event.payload?.requestId === 'tts-reuse-start'
         && event.payload?.state?.runtimeState === 'idle'
       ),
-      'managed TTS ready before port reuse'
+      'managed TTS ready before port reuse',
+      ASYNC_CONDITION_TIMEOUT_MS
     )
     expectCondition(
       isProcessAlive(managedTtsPid),
@@ -2512,7 +2515,8 @@ async function injectVoicePortReuse(
         && event.payload?.requestId === 'stt-reuse-managed-crash'
         && event.payload?.state?.runtimeState === 'transcribing'
       ),
-      'managed STT to enter transcribing before crash'
+      'managed STT to enter transcribing before crash',
+      ASYNC_CONDITION_TIMEOUT_MS
     )
     expectCondition(
       isProcessAlive(managedSttPid),
