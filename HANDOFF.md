@@ -19,7 +19,8 @@
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
 真实麦克风权限/Opus 录音声学输入闭环、26 套模型逐套渲染及全部
 motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
-异步等待稳健性已在交付分支落地并验证；其余复盘风险、
+异步等待稳健性、真实 LLM 三场景质量验收工具已在交付分支落地并验证；
+其余复盘风险、
 真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
 阶段。PR #3、修复测试清理竞态的 PR #4、全量模型验收 PR #5 和 Actions
 运行时/故障注入等待修复 PR #6 均已合并进入 `main`。
@@ -35,7 +36,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
   Windows 偶发 `ENOTEMPTY`。后续提交增加
   `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试，经 PR #4
-  合入 `main`；当前本地完整门禁为 49 个测试文件、359/359 项通过。
+  合入 `main`；当前分支本地完整门禁为 50 个测试文件、365/365 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -151,6 +152,11 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   停用 TTS 后确认 TTS PID 退出，关闭 Electron 后确认 STT PID 退出。五套
   音色均已用同一固定长句验证；脚本只断言转录包含锚词 `こんにちは`，不把
   非空/部分转录外推为逐字准确率，也不经过真实麦克风录音。
+- `npm run smoke:persona -- [选项]` 不启动 Electron，复用生产角色提示词和
+  OpenAI 兼容 Provider，对五角色运行低情绪、JavaScript 技术问答和三步多轮
+  记忆场景。默认请求公开无密钥端点，可通过 `--base-url`、`--model` 和
+  `--api-key-env <环境变量名>` 指向其他兼容服务；密钥不进入命令行或日志。
+  自动检查只覆盖结构/边界信号，真实输出仍需人工复核。
 - `npm run smoke:microphone -- --voice <VoiceId>` 在仓库外隔离 Electron 中
   启用真实 GPT-SoVITS，生成固定句 WAV 由独立 Windows 播放器从默认扬声器
   输出，再由页面合成事件驱动麦克风按钮执行真实 `getUserMedia({audio:true})`、
@@ -216,8 +222,18 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `startupTimeoutMs`、`sttTimeoutMs` 及对应就绪事件等待调整为 30 秒；故意
   验证启动超时的 1.5 秒场景、强制退出/启停交错业务阈值和失败语义不变。
   本地 `npm run typecheck` 与 `npm run fault:electron` 十五类场景通过。
+- 当前分支新增 `scripts/persona-quality-smoke.ts`、
+  `scripts/personaQuality.ts`、`smoke:persona` 和对应测试。Provider 增加
+  可选 `stream`（默认 `true`）与 `sessionHeader`（默认 `true`），空 API Key
+  不再发送空 `Authorization`；公开端点验收使用非流式并关闭 OpenCode session
+  头，产品默认行为不变。`npm run check` 为 50 个测试文件、365/365 项通过。
+  2026-12-22 对原公开端点的真实采样未形成通过证据：服务持续返回 HTTP 400
+  `Invalid model or alias: "openai/gpt-6-luna:classic"`，匿名层另有每 45 秒
+  1 次的限流。真实样本仍需等端点恢复或用自备兼容服务补跑并人工复核。
+  本地一次性 mock 已证明 CLI 的请求、JSON 解析、结构断言和输出链路可工作；
+  详细记录见 `docs/acceptance/2026-12-22-persona-smoke.md`。
 
-最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
+最新 `npm run check` 为 50 个测试文件、365/365 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
 若叶睦` 同新构建回归通过。完整边界见下文；麦克风验收仍是页面合成事件和
@@ -744,8 +760,11 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
     `ffa7cfe`，文档随交付分支提交；详见
     `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。未覆盖每条动作
     完整时长、完整转场逐帧质量、主观画质或长稳。
-15. **下一步语音验收：** 真人语音、多设备/噪声/距离、长时连续输入、主观
-    音质、逐字准确率统计和长时间 GPU/内存稳定性。
+15. **下一步真实 LLM 与语音验收：** `smoke:persona` 已提供五角色低情绪、
+    技术问答和三步多轮工具，但公开端点当前模型映射故障，需恢复后或通过
+    `--base-url`/`--api-key-env` 使用自备服务补跑并人工复核；真人语音、
+    多设备/噪声/距离、长时连续输入、主观音质、逐字准确率统计和长时间 GPU/
+    内存稳定性仍未完成。
 16. **产品与发布：** 只有明确要求后才做双窗口隔离、安装器、更新、签名、
    LFS 或分发；模型许可证是前置条件。
 
@@ -774,6 +793,7 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 10. `docs/acceptance/2026-12-20-model-visual-smoke.md`
 11. `docs/acceptance/2026-12-20-full-model-visual-smoke.md`
 12. `docs/acceptance/2026-12-02-relationship-memory.md`
+13. `docs/acceptance/2026-12-22-persona-smoke.md`
 
 `docs/superpowers/specs/` 和 `plans/` 只用于追溯历史。
 
@@ -814,6 +834,8 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
   的真实权限与 Opus 声学输入，但两者都不要外推为真人、多设备/噪声、逐字
   准确率、主观音质或长时间稳定性验收。
 - 不要为了消除 Live2D classic script warning 擅自改加载模式。
+- 不要把 `smoke:persona` 的自动结构检查写成完整人格验收通过；也不要把公开
+  端点的 HTTP 400/限流或缓存旧成功写成五角色真实样本证据。
 - 不要再说 IPC 缺少统一 sender/参数校验、媒体权限放行 video/unknown 或
   打包态接受 `ELECTRON_RENDERER_URL`；这些已在工作区修复。真实麦克风权限
   与 MediaRecorder 已由 `smoke:microphone` 在本机默认设备通过一次，但不要

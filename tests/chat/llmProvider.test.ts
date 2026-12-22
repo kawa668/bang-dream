@@ -92,6 +92,30 @@ describe('OpenAICompatibleProvider', () => {
     })
   })
 
+  it('can explicitly request a non-streaming JSON response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse('非流式回复'))
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: '',
+      model: 'openai-fast',
+      sessionId: 'ses_non_stream',
+      temperature: 0.7,
+      timeoutMs: 5000,
+      stream: false,
+      sessionHeader: false
+    })
+
+    const chunks: string[] = []
+    for await (const chunk of provider.chat(messages)) chunks.push(chunk)
+
+    expect(chunks).toEqual(['非流式回复'])
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.headers).not.toHaveProperty('Authorization')
+    expect(init.headers).not.toHaveProperty('x-opencode-session')
+    expect(JSON.parse(String(init.body))).toMatchObject({ stream: false })
+  })
+
   it('parses SSE chunks into deltas', async () => {
     const sse = [
       'data: {"choices":[{"delta":{"content":"你"}}]}\n\n',

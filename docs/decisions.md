@@ -836,6 +836,26 @@ expression 逐条启动/应用成功，核对加载、playing/currentGroup/curre
 画质、OBS 输出或长稳；命令不进入默认 `check`/CI。证据见
 `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。
 
+真实 LLM 人格场景验收入口随后新增为可选 `smoke:persona`：
+
+- 脚本不启动 Electron，直接复用生产 `buildCharacterSystemPrompt()` 与
+  `OpenAICompatibleProvider`，对五角色分别运行低情绪陪伴、JavaScript 技术
+  问答和三步多轮记忆场景。支持 `--base-url`、`--model`、`--api-key-env`、
+  场景/角色选择和请求超时/重试/间隔参数；密钥只从环境变量读取，不进入命令行、
+  日志或报告。
+- 自动断言只检查非空、内部提示词标记、错认其他角色、低情绪控制/依赖措辞、
+  技术回答对 `for...of`/`map()` 的覆盖，以及多轮末轮对名字和担忧主题的
+  回忆，并产生 warning 提示。人格区分度、自然度、技术正确性和共情质量仍需
+  人工复核，因此该命令不能被表述为完整人格验收通过。
+- Provider 默认仍请求流式并发送 `x-opencode-session`。为兼容只支持非流式或
+  拒绝 OpenCode 专用头的通用端点，`LLMProviderOptions` 增加可选
+  `stream`（默认 `true`）和 `sessionHeader`（默认 `true`）；空 API Key
+  不再发送空 `Authorization` 头。产品配置没有新增持久化开关或 UI，默认行为
+  不变。
+- `smoke:persona` 不进入 `check`/CI。公开匿名端点的限流、模型别名和可用性
+  会变化，实际运行结果及阻塞原因只记录到验收/排障文档，不把外部服务波动写成
+  产品失败或通过。
+
 状态与持久化、代码审查中可独立收口的异步生命周期、IPC/媒体边界及 renderer
 私有 persona 隔离、偏好模型同族回退、Live2D 输入边界及完整 CSP 目标均已
 落地。配置与关系记录 schema、聊天跨重启上下文和模型加载请求受阻后的同族
