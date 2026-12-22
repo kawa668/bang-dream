@@ -628,7 +628,7 @@ function isProcessAlive(pid: number): boolean {
 async function waitForPidFile(
   path: string,
   label: string,
-  timeoutMs = 5_000
+  timeoutMs = ASYNC_CONDITION_TIMEOUT_MS
 ): Promise<number> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -1962,7 +1962,7 @@ async function injectManagedProcessStartupTermination(
       ),
       'TTS startup timeout error'
     )
-    const ttsTimeoutMs = Date.now() - ttsTimeoutStartedAt
+    const ttsTimeoutMs = ttsTimeoutEvent.at - ttsTimeoutStartedAt
     expectCondition(
       (ttsTimeoutEvent.payload?.state?.message ?? '').includes('GPT-SoVITS 启动超时'),
       `Unexpected TTS startup timeout message: ${ttsTimeoutEvent.payload?.state?.message ?? ''}`
@@ -1995,7 +1995,7 @@ async function injectManagedProcessStartupTermination(
       ),
       'STT startup timeout error'
     )
-    const sttTimeoutMs = Date.now() - sttTimeoutStartedAt
+    const sttTimeoutMs = sttTimeoutEvent.at - sttTimeoutStartedAt
     expectCondition(
       (sttTimeoutEvent.payload?.state?.message ?? '').includes('语音识别服务启动超时'),
       `Unexpected STT startup timeout message: ${sttTimeoutEvent.payload?.state?.message ?? ''}`
@@ -2303,7 +2303,7 @@ async function injectTtsEnableDisableInterleaving(
     )
     spawnedPids.add(replacementPid)
     await waitForProcessGone(activePid, 'active interleaving TTS')
-    await waitForEvent(
+    const replacementReadyEvent = await waitForEvent(
       page,
       instance,
       (event) => (
@@ -2313,7 +2313,9 @@ async function injectTtsEnableDisableInterleaving(
       ),
       'replacement TTS idle after active stop interleaving'
     )
-    const activeInterleaveMs = Date.now() - activeInterleaveStartedAt
+    const activeInterleaveMs = (
+      replacementReadyEvent.at - activeInterleaveStartedAt
+    )
     expectCondition(
       activeInterleaveMs < 5_500,
       `Active TTS stop interleaving waited too long: ${activeInterleaveMs}ms`
