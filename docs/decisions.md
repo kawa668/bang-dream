@@ -516,7 +516,7 @@ JSON 语法、根 schema 或字段/记录类型损坏时：
 
 ## 25. 2026-12-18 复盘结论与待决事项
 
-**状态：状态持久化、关系请求有界幂等、配置/关系记录运行时 schema、聊天成功回合投影、聊天/STT 异步生命周期、IPC/媒体边界、renderer 私有 persona 隔离、偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、自动化门禁、真实故障注入、真实语音引擎闭环、本机默认设备真实麦克风声学输入、Win32 系统级指针输入、26 套模型逐套渲染/首条动作以及全部 motion 规格/expression 的启动、应用和单采样帧验收已落地；前序交付经 PR #3（`b6d6a30`）、测试清理修复 PR #4（`dd221e8`）与全量模型视觉验收 PR #5（`26c8b1f`）进入 `main`。GitHub Actions 的 checkout/setup-node/setup-python 已升级到 Node.js 24 的 v7 运行时，`waitForAsyncCondition` 与 `waitForPidFile` 条件等待均提高到 30 秒，启动时序断言使用 renderer 捕获事件时间并经远端双工作流验证。仍待确认的是真人/多设备/噪声/长稳验收、人类手持硬件输入、每条动作完整时长/完整转场逐帧画质、主观画质及产品和发布决策**
+**状态：状态持久化、关系请求有界幂等、配置/关系记录运行时 schema、聊天成功回合投影、聊天/STT 异步生命周期、IPC/媒体边界、renderer 私有 persona 隔离、偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、自动化门禁、真实故障注入、真实语音引擎闭环、本机默认设备真实麦克风声学输入、Win32 系统级指针输入、26 套模型逐套渲染/首条动作以及全部 motion 规格/expression 的启动、应用和单采样帧验收已落地；前序交付经 PR #3（`b6d6a30`）、测试清理修复 PR #4（`dd221e8`）、全量模型视觉验收 PR #5（`26c8b1f`）与 GitHub Actions/故障注入等待修复 PR #6（`b8732ce`）进入 `main`。GitHub Actions 的 checkout/setup-node/setup-python 已升级到 Node.js 24 的 v7 运行时，`waitForAsyncCondition` 与 `waitForPidFile` 条件等待均提高到 30 秒，启动时序断言使用 renderer 捕获事件时间并已经远端双工作流与合并后 `main` 验证；期望真实 Python 服务成功启动的故障注入场景使用 30 秒启动/就绪测试预算，故意超时、强制退出和启停交错业务阈值不变。仍待确认的是真人/多设备/噪声/长稳验收、人类手持硬件输入、每条动作完整时长/完整转场逐帧画质、主观画质及产品和发布决策**
 
 复盘覆盖需求、架构、代码、持久化、语音、安全、测试和发布边界。确认的结论：
 
@@ -859,11 +859,15 @@ PR #3 合并到 `main` 后，Windows CI run `50631287976` 在一次
 测试清理先取消并收敛尾部再删除目录，并用受控 gate 回归测试验证。随后完整
 门禁为 49 个文件、359/359 项通过，并经 PR #4 合并为当前 `main`
 `dd221e8`，远端 Windows CI 通过；随后 PR #5 将全量模型视觉验收合并为
-`26c8b1f`。GitHub Actions 已升级至 v7 Node.js 24 运行时，`waitForAsyncCondition`
+`26c8b1f`，PR #6 再将 GitHub Actions Node.js 24 与故障注入等待修复合并为
+`main` `b8732ce`；合并后 run `50948359268` 通过。`waitForAsyncCondition`
 与 `waitForPidFile` 默认上限均提高到 30 秒；启动超时和 TTS 启停交错断言改按
 renderer 捕获事件时间计算，避免 runner 的文件轮询延迟扭曲协议耗时。修复
-提交 `a2fea18` 的最新 push/PR 工作流 `50940612434`/`50940617593` 均通过且
-无 action 弃用提示。
+提交 `a2fea18` 的 push/PR 工作流 `50940612434`/`50940617593` 均通过且无
+action 弃用提示。共享 Windows runner 随后让期望成功启动的真实 Python
+TTS 场景超过 5 秒测试配置；`managed-active-force-exit` 与端口复用场景的
+`startupTimeoutMs`、`sttTimeoutMs` 及就绪事件等待现使用 30 秒测试预算，故意
+验证 1.5 秒超时的场景和强制退出、启停交错业务阈值不变。
 
 每个变更必须把“当前实现”与“目标规则”分开验证；产品发布、OBS 面板隔离和
 后续阶段的优先级仍待明确。
