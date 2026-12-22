@@ -637,6 +637,15 @@ GPU process isn't usable. Goodbye.
   `こんにちは`；墨提斯只返回 `こんにちは!`，黑祥后半句误识别，不能把非空
   结果外推为逐字准确率或主观音质。该路径未经 `getUserMedia`/`MediaRecorder`，
   不替代真实麦克风授权、设备/噪声和长时间稳定性验收。
+- `smoke:voice:soak` 在 2026-12-22 以若叶睦在同一隔离生产 Electron 中完成
+  12/12 轮真实 GPT-SoVITS→播放→WAV IPC→Faster Whisper 闭环，每轮独立请求
+  ID 且转录包含锚词 `こんにちは`，TTS/STT 托管 PID 均退出。默认每 2 秒采样
+  Electron 根/直接子进程及托管 Python 进程，共 36 次；工作集之和可能包含
+  共享页，私有内存首值 11154.1 MiB、末值 11250.1 MiB、峰值 11658.7 MiB、
+  差值 `+95.9 MiB`。`nvidia-smi` 没有可映射到受控 PID 的计算显存记录，
+  因此报告 `n/a`，不能把它理解为 0 MiB 或应用未使用 GPU。该命令未设置泄漏
+  阈值，不构成数小时稳定性、内存泄漏、GPU 显存稳定性、真人/多设备/噪声、
+  逐字准确率或主观音质验收；证据见 `docs/acceptance/2026-12-22-voice-soak.md`。
 - `smoke:microphone` 在 2026-12-20 以真实 GPT-SoVITS 固定句经独立系统播放器
   从默认扬声器输出，页面合成事件驱动现有按钮完成一次真实权限、
   `getUserMedia({audio:true})`、48 kHz 单声道设备、Opus `MediaRecorder`、

@@ -17,7 +17,7 @@
 投影、聊天/STT 命令终态和语音进程生命周期治理、自动化门禁与最小生产冒烟、
 真实 Electron 故障注入、IPC/媒体边界收口、renderer 私有 persona 隔离、
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
-真实麦克风权限/Opus 录音声学输入闭环、26 套模型逐套渲染及全部
+真实麦克风权限/Opus 录音声学输入闭环、12 轮真实语音重复闭环、26 套模型逐套渲染及全部
 motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
 异步等待稳健性已在交付分支落地并验证；其余复盘风险、
 真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
@@ -151,6 +151,11 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   停用 TTS 后确认 TTS PID 退出，关闭 Electron 后确认 STT PID 退出。五套
   音色均已用同一固定长句验证；脚本只断言转录包含锚词 `こんにちは`，不把
   非空/部分转录外推为逐字准确率，也不经过真实麦克风录音。
+- `npm run smoke:voice:soak -- --voice <VoiceId>` 复用 engine 闭环，在同一
+  隔离 Electron 中顺序执行可配置 `--rounds`，每轮使用独立请求 ID 并等待
+  播放和 STT 完成。可选 `--sample-interval-ms` 采样 Electron 根进程及其
+  直接子进程、托管 TTS/STT 进程的工作集、私有内存和可映射的
+  `nvidia-smi` 计算显存；不建立泄漏阈值，GPU 不可映射时报告 `n/a`。
 - `npm run smoke:microphone -- --voice <VoiceId>` 在仓库外隔离 Electron 中
   启用真实 GPT-SoVITS，生成固定句 WAV 由独立 Windows 播放器从默认扬声器
   输出，再由页面合成事件驱动麦克风按钮执行真实 `getUserMedia({audio:true})`、
@@ -216,12 +221,18 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `startupTimeoutMs`、`sttTimeoutMs` 及对应就绪事件等待调整为 30 秒；故意
   验证启动超时的 1.5 秒场景、强制退出/启停交错业务阈值和失败语义不变。
   本地 `npm run typecheck` 与 `npm run fault:electron` 十五类场景通过。
+- `npm run smoke:voice:soak -- --voice 若叶睦` 在同一隔离 Electron 中
+  完成 12/12 轮真实 GPT-SoVITS→播放→Faster Whisper 转写，36 次资源采样，
+  TTS/STT PID 均退出，耗时 147.9 秒。进程私有内存首值 `11154.1 MiB`、
+  末值 `11250.1 MiB`、峰值 `11658.7 MiB`，GPU 计算显存因无法映射 PID 为
+  `n/a`；这不是泄漏或长时间稳定性结论。证据见
+  `docs/acceptance/2026-12-22-voice-soak.md`。
 
 最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
-若叶睦` 同新构建回归通过。完整边界见下文；麦克风验收仍是页面合成事件和
-真实设备声学的组合，不是真人/噪声/长稳或真实物理按键验收。
+若叶睦` 与 12 轮 engine soak 通过。完整边界见下文；麦克风验收仍是页面
+合成事件和真实设备声学的组合，不是真人/噪声/长稳或真实物理按键验收。
 
 PR #3 分支的 push run `50630325174`（1m59s）和 pull_request run
 `50630349057`（2m11s）均为 `success`。合并后 `main` push run
@@ -507,6 +518,25 @@ Electron 框架和 manifest/model.json 校验：
   调整为 30 秒。故意验证 1.5 秒超时的场景、强制退出时长、TTS 启停交错
   业务阈值与失败语义均未改变；本地类型检查与十五类故障注入通过。
 
+### 2026-12-22 真实语音多轮 soak
+
+- `scripts/voice-smoke-electron.ts` 保留默认单轮 `smoke:voice` /
+  `smoke:microphone` 行为，新增 engine `--rounds 1..100` 和可选
+  `--sample-interval-ms 1000..60000`。每轮使用独立聊天/STT 请求 ID，顺序
+  等待 WAV 播放、Faster Whisper 结果和 `chat:complete`，再进入下一轮。
+- 新增 `npm run smoke:voice:soak`，默认 12 轮、每 2 秒采样。采样范围是
+  Electron CDP 根进程及其直接子进程和托管 TTS/STT PID；报告列表进程工作集
+  总和、私有内存和 `nvidia-smi` 能映射到这些 PID 的计算显存。工作集之和
+  不消除共享页，GPU 无法映射时报告 `n/a`，不设置泄漏阈值。
+- 本机隔离生产 Electron 以若叶睦执行默认 soak 通过：12/12 轮转录均含
+  `こんにちは`，最终 WAV 428844 字节，采样 36 次，工作集首值 4556.1 MiB、
+  峰值 4604.4 MiB，私有内存首值 11154.1 MiB、末值 11250.1 MiB、峰值
+  11658.7 MiB、差值 `+95.9 MiB`，GPU 计算显存 `n/a`；TTS PID `30184`
+  和 STT PID `28356` 均退出，总耗时 147884 ms。
+- 详细记录见 `docs/acceptance/2026-12-22-voice-soak.md`。该结果只覆盖同一
+  音色、固定合成句和 mock LLM 的 12 轮重复运行，不是数小时稳定性、内存
+  泄漏判定、GPU 显存稳定性、真人/多设备/噪声、逐字准确率或主观音质验收。
+
 ### 历史完整门禁
 
 2026-12-02 在 `da43753` + 标题修复工作区记录：
@@ -744,8 +774,9 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
     `ffa7cfe`，文档随交付分支提交；详见
     `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。未覆盖每条动作
     完整时长、完整转场逐帧质量、主观画质或长稳。
-15. **下一步语音验收：** 真人语音、多设备/噪声/距离、长时连续输入、主观
-    音质、逐字准确率统计和长时间 GPU/内存稳定性。
+15. **下一步语音验收：** 已完成同一音色 12 轮 engine soak 和基础进程内存
+    采样；仍需真人语音、多设备/噪声/距离、数小时连续输入、主观音质、逐字
+    准确率统计以及可映射的长时间 GPU/显存稳定性验收。
 16. **产品与发布：** 只有明确要求后才做双窗口隔离、安装器、更新、签名、
    LFS 或分发；模型许可证是前置条件。
 
@@ -810,9 +841,10 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
   注入。写屏障成功/失败、启动挂起后的禁用/超时及运行中服务忽略退出命令后的
   强制终止、端口复用和启停交错均已有真实写入/真实 Python 进程证据；播放超时
   也已发送 `voice:stop`。五套实际 GPT-SoVITS 权重与 Faster Whisper 已由
-  `smoke:voice` 完成真实引擎闭环；`smoke:microphone` 已另行验证本机默认设备
-  的真实权限与 Opus 声学输入，但两者都不要外推为真人、多设备/噪声、逐字
-  准确率、主观音质或长时间稳定性验收。
+  `smoke:voice` 完成真实引擎闭环，`smoke:voice:soak` 另完成单音色 12 轮
+  重复闭环与基础进程内存采样；`smoke:microphone` 已另行验证本机默认设备
+  的真实权限与 Opus 声学输入。三者都不要外推为真人、多设备/噪声、逐字
+  准确率、主观音质、数小时稳定性或 GPU 显存稳定性验收。
 - 不要为了消除 Live2D classic script warning 擅自改加载模式。
 - 不要再说 IPC 缺少统一 sender/参数校验、媒体权限放行 video/unknown 或
   打包态接受 `ELECTRON_RENDERER_URL`；这些已在工作区修复。真实麦克风权限

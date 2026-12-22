@@ -17,6 +17,7 @@
     "smoke:models": "tsx scripts/model-visual-smoke.ts",
     "smoke:models:full": "tsx scripts/model-visual-smoke.ts --full",
     "smoke:voice": "tsx scripts/voice-smoke-electron.ts",
+    "smoke:voice:soak": "tsx scripts/voice-smoke-electron.ts --rounds 12 --sample-interval-ms 2000",
     "smoke:microphone": "tsx scripts/voice-smoke-electron.ts --source microphone",
     "fault:electron": "tsx scripts/fault-injection-electron.ts",
     "prepare:models": "tsx scripts/prepare-models.ts"

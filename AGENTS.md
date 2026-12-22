@@ -157,7 +157,10 @@ Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归
     TTS→播放→WAV IPC→STT 引擎闭环与托管 PID 退出，不等于经过真实
     `getUserMedia`/`MediaRecorder` 的麦克风验收，也不证明逐字转写准确率、
     主观音质或长时间稳定性。STT 回到 `idle` 但无 `stt:result` 可能是空转录，
-    必须按失败处理。
+    必须按失败处理。`smoke:voice:soak` 复用同一 engine 闭环，在同一隔离
+    Electron 中顺序执行可配置轮次并可采样 Electron/托管 Python 进程内存；
+    它不建立泄漏阈值，GPU 计算显存可因 `nvidia-smi` 无法映射 PID 而报告
+    `n/a`，短轮次结果不得表述为长时间稳定性或真人/多设备/噪声验收。
 21. 聊天、清空、设置更新和 STT 必须遵守受理顺序与会话代际。`send` 经会话
     队列受理，清空/设置/切角色取消在途回复时必须发 `chat:cancelled` 终态；
     renderer 在收到终态后恢复输入。STT 结果绑定捕获的会话代际，旧代际结果
@@ -211,6 +214,7 @@ npm run smoke:models
 npm run smoke:models:full
 npm run fault:electron
 npm run smoke:voice -- --voice 若叶睦
+npm run smoke:voice:soak -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
 ```
 
@@ -716,6 +720,13 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   `sttTimeoutMs` 与对应就绪事件等待均为 30 秒。故意验证启动超时的 1.5 秒
   场景、强制退出/启停交错业务阈值和失败语义不变；本地类型检查与十五类
   故障注入通过。
+- `voice-smoke-electron.ts` 增加 engine 多轮 soak、每轮独立请求 ID 和进程
+  资源采样，新增 `smoke:voice:soak`。本地以若叶睦完成 12/12 轮真实
+  GPT-SoVITS→播放→Faster Whisper 转写，采样 36 次；托管 TTS/STT PID 均
+  退出。该 148 秒、单音色、固定合成语音结果只证明重复回合与基础资源观察，
+  不等于长时间稳定性、真人/多设备/噪声、逐字准确率或主观音质验收；GPU
+  计算显存采样为 `n/a`。证据见
+  `docs/acceptance/2026-12-22-voice-soak.md`。
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 
@@ -731,6 +742,8 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   Faster Whisper 和隔离 Electron 语音闭环验收。
 - `docs/acceptance/2026-12-20-real-microphone.md`：当前最近一次隔离 Electron
   真实麦克风权限、Opus 录音、IPC、Faster Whisper 和进程退出验收。
+- `docs/acceptance/2026-12-22-voice-soak.md`：当前最近一次隔离 Electron
+  真实语音 12 轮重复闭环、进程资源采样和托管 PID 清理验收。
 - `docs/acceptance/2026-12-20-system-pointer-input.md`：当前最近一次隔离
   Electron Win32 系统命中、面板拖动/缩放/关闭、穿透恢复和后台窗口实际点击
   验收。
