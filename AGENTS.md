@@ -727,6 +727,11 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   不等于长时间稳定性、真人/多设备/噪声、逐字准确率或主观音质验收；GPU
   计算显存采样为 `n/a`。证据见
   `docs/acceptance/2026-12-22-voice-soak.md`。
+- 同一构建追加 `--rounds 30 --sample-interval-ms 2000 --timeout-ms 900000`
+  完成 30/30 轮、96 次资源采样、耗时 358996 ms；TTS/STT PID 均退出，
+  私有内存差值 `+110.2 MiB`、峰值 11681.7 MiB，GPU 计算显存仍为 `n/a`。
+  采样没有趋势回归、稳态判定或泄漏阈值，仍不能写成数小时稳定性或内存泄漏
+  验收通过。
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 
@@ -743,7 +748,7 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 - `docs/acceptance/2026-12-20-real-microphone.md`：当前最近一次隔离 Electron
   真实麦克风权限、Opus 录音、IPC、Faster Whisper 和进程退出验收。
 - `docs/acceptance/2026-12-22-voice-soak.md`：当前最近一次隔离 Electron
-  真实语音 12 轮重复闭环、进程资源采样和托管 PID 清理验收。
+  真实语音 12 轮默认、30 轮扩展重复闭环、进程资源采样和托管 PID 清理验收。
 - `docs/acceptance/2026-12-20-system-pointer-input.md`：当前最近一次隔离
   Electron Win32 系统命中、面板拖动/缩放/关闭、穿透恢复和后台窗口实际点击
   验收。

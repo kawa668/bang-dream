@@ -646,6 +646,10 @@ GPU process isn't usable. Goodbye.
   因此报告 `n/a`，不能把它理解为 0 MiB 或应用未使用 GPU。该命令未设置泄漏
   阈值，不构成数小时稳定性、内存泄漏、GPU 显存稳定性、真人/多设备/噪声、
   逐字准确率或主观音质验收；证据见 `docs/acceptance/2026-12-22-voice-soak.md`。
+  同一构建追加 `--rounds 30 --timeout-ms 900000` 后完成 30/30 轮、96 次采样、
+  耗时 358996 ms，TTS/STT PID 均退出；私有内存差值 `+110.2 MiB`、峰值
+  11681.7 MiB，工作集峰值 4604.6 MiB。工程上仍把 30 轮视为中短时复验：
+  没有趋势回归、稳态判定或泄漏阈值，不得写成长时间稳定性通过。
 - `smoke:microphone` 在 2026-12-20 以真实 GPT-SoVITS 固定句经独立系统播放器
   从默认扬声器输出，页面合成事件驱动现有按钮完成一次真实权限、
   `getUserMedia({audio:true})`、48 kHz 单声道设备、Opus `MediaRecorder`、

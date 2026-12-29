@@ -41,6 +41,34 @@ ttsPid=30184 exited, sttPid=28356 exited, elapsedMs=147884
 - TTS 停用后 PID `30184` 退出，Electron 关闭后 STT PID `28356` 退出；命令
   沿用仓库外临时 `--user-data-dir` 和清理逻辑。
 
+## 30 轮扩展复验
+
+使用同一构建和隔离 Electron，追加参数将默认 12 轮扩展为 30 轮：
+
+```powershell
+npm run smoke:voice:soak -- --voice 若叶睦 --rounds 30 `
+  --sample-interval-ms 2000 --timeout-ms 900000
+```
+
+结果：
+
+```text
+Electron real voice soak passed: voice=若叶睦, rounds=30,
+transcriptChecks=30/30, lastBytes=369964, wav=RIFF/WAVE,
+lastTranscript=こんにちは。今日はとても良い天気ですね。一緒に練習しましょう。,
+memorySamples=96, firstWorkingSetMiB=4548.4, peakWorkingSetMiB=4604.6,
+firstPrivateMiB=11162.5, lastPrivateMiB=11272.8, peakPrivateMiB=11681.7,
+deltaPrivateMiB=110.2, peakGpuComputeMiB=n/a,
+ttsPid=2192 exited, sttPid=6596 exited, elapsedMs=358996
+```
+
+这轮运行在同一会话中顺序完成 30/30 轮真实 GPT-SoVITS→播放→WAV IPC→
+Faster Whisper 转写，耗时约 359 秒。工作集峰值较首值增加 `56.2 MiB`，
+私有内存差值 `+110.2 MiB`，托管 TTS/STT PID 均退出；GPU 计算显存仍因
+`nvidia-smi` 无法映射到受控 PID 而报告 `n/a`。采样只记录首值、末值和峰值，
+没有做回归斜率、稳态判定或泄漏阈值检查；这仍是 30 轮、单音色、固定合成句、
+mock LLM 的中短时复验，不等于数小时稳定性、内存泄漏或 GPU 显存稳定性验收。
+
 脚本改动后的默认单轮兼容性回归：
 
 ```text

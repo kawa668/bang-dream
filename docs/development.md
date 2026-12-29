@@ -259,9 +259,10 @@ GPT-SoVITS 合成、renderer 播放、WAV 经 IPC 回送和 Faster Whisper
 中按 `--rounds` 顺序执行多轮独立请求，可用 `--sample-interval-ms` 采样
 Electron 根进程及直接子进程、托管 TTS/STT 的工作集、私有内存和可映射的
 `nvidia-smi` 计算显存。默认 12 轮、每 2 秒采样；本轮未设置泄漏阈值，GPU
-无法映射 PID 时报告 `n/a`。已完成的 12 轮若叶睦结果见
-`docs/acceptance/2026-12-22-voice-soak.md`，不等于长时间或真人/多设备/
-噪声验收。
+无法映射 PID 时报告 `n/a`。已完成的 12 轮默认与 30 轮扩展若叶睦结果见
+`docs/acceptance/2026-12-22-voice-soak.md`；30 轮运行 30/30 转录通过、
+96 次采样、耗时 358996 ms，私有内存差值 `+110.2 MiB` 且未做趋势/泄漏
+判定，不等于长时间或真人/多设备/噪声验收。
 
 2026-12-20 新增的 `smoke:microphone` 进一步在隔离生产 Electron 中通过页面
 合成事件驱动现有麦克风按钮，实际执行真实权限处理器和
@@ -522,6 +523,9 @@ npm run smoke:voice:soak -- --voice 若叶睦
 
 其默认参数为 `--rounds 12 --sample-interval-ms 2000`。`--rounds` 允许
 `1..100`，采样间隔允许 `1000..60000` 毫秒；只支持 `--source engine`。
+追加同名参数可覆盖 npm 脚本默认值；2026-12-22 以 `--rounds 30
+--sample-interval-ms 2000 --timeout-ms 900000` 完成 30/30 轮复验，结果和
+边界仍按中短时重复运行记录，不作数小时稳定性或泄漏通过结论。
 每轮各自完成 mock LLM、真实 TTS 播放、WAV IPC 回送和 Faster Whisper 转录，
 采样不改变单轮 `smoke:voice` 的默认输出。
 
