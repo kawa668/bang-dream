@@ -852,9 +852,18 @@ expression 逐条启动/应用成功，核对加载、playing/currentGroup/curre
   `stream`（默认 `true`）和 `sessionHeader`（默认 `true`）；空 API Key
   不再发送空 `Authorization` 头。产品配置没有新增持久化开关或 UI，默认行为
   不变。
+- `smoke:persona` 默认以 `stream: false`、`sessionHeader: false` 适配通用
+  端点，并提供 `--streaming` / `--session-header` 显式开启要求流式或
+  OpenCode session 头的服务。
+- 2026-12-29 使用 OpenCode Go
+  `https://opencode.ai/inference/go/openai/v1`、`deepseek-v4.1-flash` 与
+  `--streaming --session-header` 完成预检 1 次及五角色三场景 25/25 次调用，
+  `retries=0`、`warnings=1`；唯一 warning 经人工复核为支持表达。五角色技术
+  回答和多轮姓名/主题回忆均通过人工复核。
 - `smoke:persona` 不进入 `check`/CI。公开匿名端点的限流、模型别名和可用性
   会变化，实际运行结果及阻塞原因只记录到验收/排障文档，不把外部服务波动写成
-  产品失败或通过。
+  产品失败或通过；OpenCode Go 成功样本也不外推为更长对话、其他模型或
+  Provider 的穷尽式人格验收。
 
 状态与持久化、代码审查中可独立收口的异步生命周期、IPC/媒体边界及 renderer
 私有 persona 隔离、偏好模型同族回退、Live2D 输入边界及完整 CSP 目标均已

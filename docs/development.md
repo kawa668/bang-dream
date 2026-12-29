@@ -119,10 +119,26 @@ npm run smoke:persona
 `--base-url`、`--model` 和 `--api-key-env <ENV_NAME>` 指向自备端点。密钥
 只从指定环境变量读取，不作为命令行文本传递。`--scenario` 可取 `all` 或
 `low-mood`、`technical`、`multi-turn`；`--character` 可取 `all` 或任一
-`CharacterId`。脚本对公开端点使用非流式请求并关闭 OpenCode 专用 session
-头，以避开不兼容端点；产品 Provider 默认仍请求流式并保留该头。请求重试、
-间隔和超时分别由 `--attempts`、`--retry-delay-ms`、`--request-delay-ms`、
-`--timeout-ms` 控制。
+`CharacterId`。脚本默认非流式并关闭 OpenCode 专用 session 头，以适配通用
+端点；要求流式或 session 头的服务显式传 `--streaming`、`--session-header`。
+产品 Provider 默认仍请求流式并保留该头。请求重试、间隔和超时分别由
+`--attempts`、`--retry-delay-ms`、`--request-delay-ms`、`--timeout-ms`
+控制。
+
+OpenCode Go 当前验收使用：
+
+```powershell
+npm run smoke:persona -- `
+  --base-url https://opencode.ai/inference/go/openai/v1 `
+  --model deepseek-v4.1-flash `
+  --api-key-env OPENCODE_GO_API_KEY `
+  --streaming --session-header
+```
+
+2026-12-29 以该命令完成预检 1 次和正式 25/25 次调用，`retries=0`、
+`warnings=1`；人工复核确认五角色低情绪支持、技术正确性、角色区分度和三步
+多轮回忆通过。结果仍限于单模型固定三场景，详见
+`docs/acceptance/2026-12-22-persona-smoke.md`。
 
 当前测试覆盖方向：
 

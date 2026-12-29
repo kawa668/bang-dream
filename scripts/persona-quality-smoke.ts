@@ -79,6 +79,8 @@ interface SmokeOptions {
   attempts: number
   retryDelayMs: number
   requestDelayMs: number
+  streaming: boolean
+  sessionHeader: boolean
   scenarioIds: ScenarioId[]
   characterIds: CharacterId[]
 }
@@ -176,6 +178,8 @@ function parseOptions(argv: string[]): SmokeOptions {
       attempts: { type: 'string' },
       'retry-delay-ms': { type: 'string' },
       'request-delay-ms': { type: 'string' },
+      streaming: { type: 'boolean', default: false },
+      'session-header': { type: 'boolean', default: false },
       scenario: { type: 'string' },
       character: { type: 'string' }
     },
@@ -218,6 +222,8 @@ function parseOptions(argv: string[]): SmokeOptions {
       min: 0,
       max: MAX_REQUEST_DELAY_MS
     }),
+    streaming: values.streaming,
+    sessionHeader: values['session-header'],
     scenarioIds: parseScenario(values.scenario),
     characterIds: parseCharacter(values.character)
   }
@@ -319,8 +325,8 @@ async function main(): Promise<void> {
         model: options.model,
         temperature: 0.7,
         timeoutMs: options.timeoutMs,
-        stream: false,
-        sessionHeader: false
+        stream: options.streaming,
+        sessionHeader: options.sessionHeader
       })
       const replies: string[] = []
       for (const prompt of scenario.prompts) {
@@ -341,7 +347,8 @@ async function main(): Promise<void> {
   console.log(
     `Persona quality smoke: endpoint=${displayEndpoint(options.baseUrl)}, `
     + `model=${options.model}, scenarios=${options.scenarioIds.length}, `
-    + `characters=${options.characterIds.length}, temperature=0.7`
+    + `characters=${options.characterIds.length}, temperature=0.7, `
+    + `stream=${options.streaming}, sessionHeader=${options.sessionHeader}`
   )
   let warningCount = 0
   let failureCount = 0

@@ -826,7 +826,7 @@ GPU process isn't usable. Goodbye.
   误判为关系持久化或语音进程逻辑回归；如果 30 秒仍失败，应按真实场景故障继续
   定位，不得继续盲目放宽。
 
-## 29. `smoke:persona` 被公开 LLM 端点限流或模型别名错误挡住
+## 29. `smoke:persona` 被公共端点或 OpenCode Go 兼容要求挡住
 
 现象：
 
@@ -850,3 +850,11 @@ GPU process isn't usable. Goodbye.
   `stream`/`sessionHeader` 的可选兼容能力，产品默认仍为流式并发送该头。
 - 端点持续返回 400/限流时应把真实样本验收标为受阻，只保留自动检查与传输
   测试证据；不得把超时、重试耗尽或缓存旧成功写成五角色人格验收通过。
+- OpenCode Go 返回 `MissingSessionID` 时传 `--session-header`；返回
+  `Model ... isn't included in OpenCode Go` 时先查询
+  `https://opencode.ai/inference/go/v1/models`，使用当前套餐模型 ID。2026-
+  12-29 的可用验收命令使用 Base URL
+  `https://opencode.ai/inference/go/openai/v1`、模型
+  `deepseek-v4.1-flash`、`--streaming --session-header`，并已完成预检 1 次和
+  五角色三场景 25/25 次真实调用。公开匿名端点仍因 502/401/限流不作为稳定
+  依赖。

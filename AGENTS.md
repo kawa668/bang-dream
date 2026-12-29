@@ -157,7 +157,8 @@ Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归
     或网络波动影响；密钥只能通过 `--api-key-env` 指定的环境变量读取，不得
     写进命令行、日志或文档。脚本自动检查非空、内部提示词标记、错认角色、
     低情绪控制措辞、技术关键词和多轮姓名/主题回忆；人格区分度、自然度、
-    技术正确性和共情质量仍须人工复核，不构成完整人格验收。
+    技术正确性和共情质量仍须人工复核，不构成完整人格验收。要求流式或
+    `x-opencode-session` 的服务须显式传 `--streaming` / `--session-header`。
 22. `smoke:voice` 是依赖仓库外 GPT-SoVITS/Faster Whisper 运行时、权重、训练
     参考音频和 GPU 的可选本地验收，不加入默认 `check` 或 CI。它验证
     TTS→播放→WAV IPC→STT 引擎闭环与托管 PID 退出，不等于经过真实
@@ -735,12 +736,21 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 - Provider 增加可选 `stream`（默认 `true`）和 `sessionHeader`（默认
   `true`），空 API Key 不再发送空 `Authorization`；产品默认流式和
   `x-opencode-session` 行为不变。
+- 2026-12-29 通过 OpenCode Go 的
+  `https://opencode.ai/inference/go/openai/v1`、`deepseek-v4.1-flash` 完成
+  真实预检 1 次和五角色三场景 25/25 次调用，`retries=0`、`warnings=1`；
+  warning 是若叶睦低情绪回复用了自动关键词未覆盖的“我在这儿/什么都不做
+  也可以”，人工复核确认支持、自然且无控制依赖。五角色技术回答均正确区分
+  `for...of` 与 `map()`，三步多轮均在末轮复述“小岚”和听力担忧。该结果
+  补齐固定三场景的首个真实模型样本，不等于更长对话、其他模型或穷尽式人格
+  验收。
 - 本地类型检查、50 个测试文件 365/365 项、模型引用、Python、生产构建、
   bundle 隐私与严格 CSP 门禁通过；一次性本地 mock 已验证 CLI 请求、JSON
   解析和结构断言链路。
 - 原公开端点当时对真实场景请求返回 HTTP 400
   `Invalid model or alias: "openai/gpt-6-luna:classic"`，匿名层另有限流，
-  未取得真实 LLM 样本；不得把该分支写成五角色人格验收通过。详见
+  当时未取得真实 LLM 样本；该阻塞本身不能写成五角色人格验收通过。后续
+  OpenCode Go 成功样本仅覆盖单模型固定三场景，仍不是穷尽式人格验收。详见
   `docs/acceptance/2026-12-22-persona-smoke.md`。
 
 ## 文档索引
@@ -756,7 +766,7 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 - `docs/acceptance/2026-12-20-real-microphone.md`：当前最近一次隔离 Electron
   真实麦克风权限、Opus 录音、IPC、Faster Whisper 和进程退出验收。
 - `docs/acceptance/2026-12-22-persona-smoke.md`：真实 LLM 人格场景 smoke
-  的本地验证、公开端点受阻状态和适用边界。
+  的 OpenCode Go 成功样本、公开端点受阻状态和适用边界。
 - `docs/acceptance/2026-12-20-system-pointer-input.md`：当前最近一次隔离
   Electron Win32 系统命中、面板拖动/缩放/关闭、穿透恢复和后台窗口实际点击
   验收。
