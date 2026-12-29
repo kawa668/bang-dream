@@ -160,6 +160,9 @@ ChatPanel
   用户/助手对。历史服务仍可按 renderer 请求裁取最近展示条目。
 - 缺失 Base URL 时在请求前抛出可操作提示，不调用 `fetch`。
 - Provider 兼容 `text/event-stream` 和非流式 JSON。
+- Provider 默认请求流式响应并发送 `x-opencode-session`；调用方可通过可选
+  `stream: false` 和 `sessionHeader: false` 适配只支持非流式或拒绝 OpenCode
+  专用头的 OpenAI 兼容端点。API Key 为空时不发送空 `Authorization` 头。
 - SSE 尾部无换行和跨 UTF-8 chunk 均有专门处理。
 - 请求使用外部 `AbortSignal` 和超时 `AbortController`。清空、配置更新或角色
   切换取消在途回复时发出 `chat:cancelled` 非错误终态；`ChatManager` 丢弃取消
