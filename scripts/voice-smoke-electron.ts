@@ -33,6 +33,7 @@ const STT_REQUEST_ID = 'voice-smoke-stt'
 const STARTUP_TIMEOUT_MS = 30_000
 const PROCESS_EXIT_TIMEOUT_MS = 20_000
 const DEFAULT_TEST_TIMEOUT_MS = 600_000
+const MAX_SOAK_ROUNDS = 100
 type VoiceSmokeSource = 'engine' | 'microphone'
 
 interface MicrophoneCaptureSnapshot {
@@ -87,6 +88,7 @@ interface CaptureSnapshot {
   }>
   sttRequested: boolean
   sttRequestedAt: number | null
+  sttRequests: Array<{ requestId: string; at: number }>
   sttResults: Array<{ requestId: string; text: string; at: number }>
   voiceStates: Array<{
     requestId: string | null
@@ -121,6 +123,30 @@ interface VoiceStateSnapshot {
   }
 }
 
+interface TrackedProcessMemory {
+  pid: number
+  name: string
+  workingSetBytes: number
+  privateBytes: number
+}
+
+interface ProcessMemorySample {
+  at: number
+  processes: TrackedProcessMemory[]
+  workingSetBytes: number
+  privateBytes: number
+  gpuComputeMemoryMiB: number | null
+}
+
+interface ProcessMemorySampler {
+  stop(): Promise<ProcessMemorySample[]>
+}
+
+interface EngineRoundResult {
+  play: CaptureSnapshot['plays'][number]
+  transcript: string
+}
+
 const execFileAsync = promisify(execFile)
 
 function emptyCapture(): CaptureSnapshot {
@@ -128,6 +154,7 @@ function emptyCapture(): CaptureSnapshot {
     plays: [],
     sttRequested: false,
     sttRequestedAt: null,
+    sttRequests: [],
     sttResults: [],
     voiceStates: [],
     sttStates: [],
@@ -165,6 +192,7 @@ function installCaptureExpression(source: VoiceSmokeSource): string {
     plays: [],
     sttRequested: false,
     sttRequestedAt: null,
+    sttRequests: [],
     sttResults: [],
     voiceStates: [],
     sttStates: [],
@@ -199,10 +227,14 @@ function installCaptureExpression(source: VoiceSmokeSource): string {
       wave: ascii(8, 4),
       at: Date.now()
     })
-    if (!microphoneMode && !state.sttRequested) {
+    if (!microphoneMode) {
+      const sttRequestId = state.plays.length === 1
+        ? 'voice-smoke-stt'
+        : 'voice-smoke-stt-' + state.plays.length
       state.sttRequested = true
-      state.sttRequestedAt = Date.now()
-      window.api.transcribeAudio('voice-smoke-stt', bytes)
+      if (state.sttRequestedAt === null) state.sttRequestedAt = Date.now()
+      state.sttRequests.push({ requestId: sttRequestId, at: Date.now() })
+      window.api.transcribeAudio(sttRequestId, bytes)
     }
   })
   window.api.onVoiceState((message) => {
@@ -596,6 +628,179 @@ function killQuietly(pid: number | null): void {
   }
 }
 
+function parseTrackedProcesses(raw: string): TrackedProcessMemory[] {
+  const parsed = JSON.parse(raw.trim() || '[]') as unknown
+  const rows = Array.isArray(parsed) ? parsed : [parsed]
+  const processes: TrackedProcessMemory[] = []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const value = row as Record<string, unknown>
+    const pid = Number(value.pid)
+    const name = typeof value.name === 'string' ? value.name : ''
+    const workingSetBytes = Number(value.workingSetBytes)
+    const privateBytes = Number(value.privateBytes)
+    if (
+      Number.isInteger(pid)
+      && pid > 0
+      && name
+      && Number.isFinite(workingSetBytes)
+      && workingSetBytes >= 0
+      && Number.isFinite(privateBytes)
+      && privateBytes >= 0
+    ) {
+      processes.push({ pid, name, workingSetBytes, privateBytes })
+    }
+  }
+  return processes
+}
+
+async function queryGpuComputeMemoryMiB(
+  pids: Set<number>
+): Promise<number | null> {
+  try {
+    const { stdout } = await execFileAsync(
+      'nvidia-smi',
+      [
+        '--query-compute-apps=pid,used_memory',
+        '--format=csv,noheader,nounits'
+      ],
+      {
+        timeout: 5_000,
+        windowsHide: true,
+        maxBuffer: 1024 * 1024
+      }
+    )
+    let totalMiB = 0
+    let matchedTrackedProcess = false
+    for (const line of stdout.split(/\r?\n/)) {
+      const match = /^\s*(\d+)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(line)
+      if (!match) continue
+      const pid = Number(match[1])
+      const memoryMiB = Number(match[2])
+      if (pids.has(pid) && Number.isFinite(memoryMiB)) {
+        matchedTrackedProcess = true
+        totalMiB += memoryMiB
+      }
+    }
+    return matchedTrackedProcess ? totalMiB : null
+  } catch {
+    return null
+  }
+}
+
+async function sampleProcessMemory(
+  rootPid: number,
+  ttsPid: number,
+  sttPid: number
+): Promise<ProcessMemorySample> {
+  const command = [
+    `$rootPid = ${rootPid}`,
+    `$ttsPid = ${ttsPid}`,
+    `$sttPid = ${sttPid}`,
+    '$all = Get-CimInstance Win32_Process',
+    '$childIds = @($all | Where-Object { $_.ParentProcessId -eq $rootPid } | ForEach-Object { [int]$_.ProcessId })',
+    '$ids = @(@($rootPid, $ttsPid, $sttPid) + $childIds | Sort-Object -Unique)',
+    '$rows = @(Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid = [int]$_.Id; name = $_.ProcessName; workingSetBytes = [int64]$_.WorkingSet64; privateBytes = [int64]$_.PrivateMemorySize64 } })',
+    'ConvertTo-Json -InputObject $rows -Compress'
+  ].join('; ')
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', command],
+    {
+      timeout: 10_000,
+      windowsHide: true,
+      maxBuffer: 1024 * 1024
+    }
+  )
+  const processes = parseTrackedProcesses(stdout)
+  if (!processes.some((process) => process.pid === rootPid)) {
+    throw new Error(`Electron root process ${rootPid} was absent from memory sample`)
+  }
+  const workingSetBytes = processes.reduce(
+    (total, process) => total + process.workingSetBytes,
+    0
+  )
+  const privateBytes = processes.reduce(
+    (total, process) => total + process.privateBytes,
+    0
+  )
+  const gpuComputeMemoryMiB = await queryGpuComputeMemoryMiB(
+    new Set(processes.map((process) => process.pid))
+  )
+  return {
+    at: Date.now(),
+    processes,
+    workingSetBytes,
+    privateBytes,
+    gpuComputeMemoryMiB
+  }
+}
+
+function startProcessMemorySampler(options: {
+  rootPid: number
+  ttsPid: number
+  sttPid: number
+  intervalMs: number
+}): ProcessMemorySampler {
+  const samples: ProcessMemorySample[] = []
+  let stopped = false
+  let samplingError: unknown = null
+  let resolveStop!: () => void
+  const stopSignal = new Promise<void>((resolveSignal) => {
+    resolveStop = resolveSignal
+  })
+  const run = (async () => {
+    while (!stopped) {
+      try {
+        samples.push(await sampleProcessMemory(
+          options.rootPid,
+          options.ttsPid,
+          options.sttPid
+        ))
+      } catch (error) {
+        samplingError = error
+        return
+      }
+      if (stopped) return
+      await Promise.race([delay(options.intervalMs), stopSignal])
+    }
+  })()
+  return {
+    async stop() {
+      stopped = true
+      resolveStop()
+      await run
+      if (samplingError) throw samplingError
+      return samples
+    }
+  }
+}
+
+function summarizeMemorySamples(samples: ProcessMemorySample[]): string {
+  if (samples.length === 0) throw new Error('Process memory sampler produced no samples')
+  const mib = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1)
+  const first = samples[0]!
+  const last = samples[samples.length - 1]!
+  const peakWorkingSet = Math.max(...samples.map((sample) => sample.workingSetBytes))
+  const peakPrivate = Math.max(...samples.map((sample) => sample.privateBytes))
+  const gpuValues = samples
+    .map((sample) => sample.gpuComputeMemoryMiB)
+    .filter((value): value is number => value !== null)
+  const gpuSummary = gpuValues.length === 0
+    ? 'n/a'
+    : `${Math.max(...gpuValues).toFixed(1)}`
+  return (
+    `memorySamples=${samples.length}`
+    + `, firstWorkingSetMiB=${mib(first.workingSetBytes)}`
+    + `, peakWorkingSetMiB=${mib(peakWorkingSet)}`
+    + `, firstPrivateMiB=${mib(first.privateBytes)}`
+    + `, lastPrivateMiB=${mib(last.privateBytes)}`
+    + `, peakPrivateMiB=${mib(peakPrivate)}`
+    + `, deltaPrivateMiB=${mib(last.privateBytes - first.privateBytes)}`
+    + `, peakGpuComputeMiB=${gpuSummary}`
+  )
+}
+
 function normalizeTranscript(text: string): string {
   return text
     .replace(/[\s、。！？!?.,，]/g, '')
@@ -611,10 +816,32 @@ function parseTimeout(raw: string | undefined): number {
   return parsed
 }
 
+function parseRounds(raw: string | undefined): number {
+  if (raw === undefined) return 1
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_SOAK_ROUNDS) {
+    throw new Error(`--rounds must be an integer between 1 and ${MAX_SOAK_ROUNDS}`)
+  }
+  return parsed
+}
+
+function parseSampleInterval(raw: string | undefined): number {
+  if (raw === undefined) return 0
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed < 1_000 || parsed > 60_000) {
+    throw new Error('--sample-interval-ms must be an integer between 1000 and 60000')
+  }
+  return parsed
+}
+
 function parseSource(raw: string | undefined): VoiceSmokeSource {
   if (raw === undefined) return 'engine'
   if (raw === 'engine' || raw === 'microphone') return raw
   throw new Error('--source must be "engine" or "microphone"')
+}
+
+function roundRequestId(base: string, round: number): string {
+  return round === 1 ? base : `${base}-${round}`
 }
 
 async function openChatPanel(page: CdpClient): Promise<void> {
@@ -835,6 +1062,101 @@ function prepareExternalWavPlayer(
   })
 }
 
+async function runEngineRound(options: {
+  page: CdpClient
+  mock: { requests: string[] }
+  round: number
+  timeoutMs: number
+}): Promise<EngineRoundResult> {
+  const chatRequestId = roundRequestId(CHAT_REQUEST_ID, options.round)
+  const sttRequestId = roundRequestId(STT_REQUEST_ID, options.round)
+  await evaluate<boolean>(
+    options.page,
+    `window.api.sendChatMessage(${JSON.stringify(chatRequestId)}, '请用语音打个招呼'); true`
+  )
+  const playedCapture = await waitFor(
+    () => readCapture(options.page),
+    (value) => {
+      const chatError = value.chatErrors.find(
+        (entry) => entry.requestId === chatRequestId
+      )
+      if (chatError) throw new Error(`Mock chat failed: ${chatError.message}`)
+      const voiceError = value.voiceStates.find(
+        (state) => state.runtimeState === 'error'
+      )
+      if (voiceError) {
+        throw new Error(`GPT-SoVITS failed: ${voiceError.message ?? 'unknown'}`)
+      }
+      assertSttState(value)
+      return value.plays.some((play) => play.requestId === chatRequestId)
+    },
+    `real GPT-SoVITS audio round ${options.round}`,
+    options.timeoutMs
+  )
+  const play = playedCapture.plays.find(
+    (entry) => entry.requestId === chatRequestId
+  )
+  if (!play) {
+    throw new Error(`Round ${options.round} did not capture matching voice playback`)
+  }
+  if (play.riff !== 'RIFF' || play.wave !== 'WAVE' || play.byteLength <= 44) {
+    throw new Error(`TTS returned invalid WAV: ${JSON.stringify(play)}`)
+  }
+  if (options.mock.requests.length !== options.round) {
+    throw new Error(
+      `Expected ${options.round} mock LLM requests after round ${options.round}, `
+      + `got ${options.mock.requests.length}`
+    )
+  }
+
+  const transcribedCapture = await waitFor(
+    () => readCapture(options.page),
+    (value) => {
+      assertSttState(value)
+      if (value.sttResults.some((result) => result.requestId === sttRequestId)) {
+        return true
+      }
+      const idle = value.sttStates.find((state) => (
+        state.requestId === sttRequestId && state.runtimeState === 'idle'
+      ))
+      if (idle && Date.now() - idle.at > 2_000) {
+        throw new Error(`Round ${options.round} completed STT without transcript text`)
+      }
+      return false
+    },
+    `real Faster Whisper transcription round ${options.round}`,
+    options.timeoutMs
+  )
+  await waitFor(
+    () => readCapture(options.page),
+    (value) => {
+      const voiceError = value.voiceStates.find((state) => (
+        state.at >= play.at && state.runtimeState === 'error'
+      ))
+      if (voiceError) {
+        throw new Error(`Audio playback failed: ${voiceError.message ?? 'unknown'}`)
+      }
+      return value.voiceStates.some((state) => (
+        state.at >= play.at
+        && state.enabled
+        && state.runtimeState === 'idle'
+      ))
+    },
+    `real audio playback completion round ${options.round}`,
+    options.timeoutMs
+  )
+
+  const transcript = speakingTranscript(transcribedCapture, sttRequestId)
+  if (
+    !transcribedCapture.chatCompletes.some(
+      (entry) => entry.requestId === chatRequestId
+    )
+  ) {
+    throw new Error(`Round ${options.round} did not emit chat:complete`)
+  }
+  return { play, transcript }
+}
+
 async function runVoiceSmoke(): Promise<string> {
   const { values } = parseArgs({
     options: {
@@ -842,10 +1164,19 @@ async function runVoiceSmoke(): Promise<string> {
       'training-audio-dir': { type: 'string' },
       source: { type: 'string' },
       voice: { type: 'string' },
-      'timeout-ms': { type: 'string' }
+      'timeout-ms': { type: 'string' },
+      rounds: { type: 'string' },
+      'sample-interval-ms': { type: 'string' }
     }
   })
   const source = parseSource(values.source)
+  const rounds = parseRounds(values.rounds)
+  const sampleIntervalMs = parseSampleInterval(values['sample-interval-ms'])
+  if (source === 'microphone' && (rounds !== 1 || sampleIntervalMs > 0)) {
+    throw new Error(
+      '--rounds greater than 1 and --sample-interval-ms are supported only with --source engine'
+    )
+  }
   const gptSovitsDir = resolve(
     values['gpt-sovits-dir'] ?? DEFAULT_CONFIG.voice.gptSovitsDir
   )
@@ -885,6 +1216,7 @@ async function runVoiceSmoke(): Promise<string> {
   let ttsPid: number | null = null
   let sttPid: number | null = null
   let acousticPlayer: PreparedWavPlayer | null = null
+  let memorySampler: ProcessMemorySampler | null = null
   let failure: unknown = null
   let summary = ''
   try {
@@ -914,75 +1246,39 @@ async function runVoiceSmoke(): Promise<string> {
       timeoutMs
     )
 
-    let play: CaptureSnapshot['plays'][number]
+    let play: CaptureSnapshot['plays'][number] | null = null
     let transcript = ''
     let microphoneSummary = ''
+    let memorySummary = ''
     if (source === 'engine') {
-      await evaluate<boolean>(
-        page,
-        `window.api.sendChatMessage('${CHAT_REQUEST_ID}', '请用语音打个招呼'); true`
-      )
-      const playedCapture = await waitFor(
-        () => readCapture(page),
-        (value) => {
-          const chatError = value.chatErrors.find((entry) => entry.requestId === CHAT_REQUEST_ID)
-          if (chatError) throw new Error(`Mock chat failed: ${chatError.message}`)
-          const voiceError = value.voiceStates.find((state) => state.runtimeState === 'error')
-          if (voiceError) throw new Error(`GPT-SoVITS failed: ${voiceError.message ?? 'unknown'}`)
-          assertSttState(value)
-          return value.plays.length > 0
-        },
-        'real GPT-SoVITS audio',
-        timeoutMs
-      )
-      play = playedCapture.plays[0]!
-      if (play.riff !== 'RIFF' || play.wave !== 'WAVE' || play.byteLength <= 44) {
-        throw new Error(`TTS returned invalid WAV: ${JSON.stringify(play)}`)
-      }
-      if (mock.requests.length !== 1) {
-        throw new Error(`Expected one mock LLM request, got ${mock.requests.length}`)
-      }
-
-      const transcribedCapture = await waitFor(
-        () => readCapture(page),
-        (value) => {
-          assertSttState(value)
-          if (value.sttResults.some((result) => result.requestId === STT_REQUEST_ID)) {
-            return true
+      for (let round = 1; round <= rounds; round += 1) {
+        const result = await runEngineRound({
+          page,
+          mock,
+          round,
+          timeoutMs
+        })
+        play = result.play
+        transcript = result.transcript
+        if (round === 1) {
+          ttsPid = await waitForListeningPid(ttsPort, 10_000)
+          sttPid = await waitForListeningPid(sttPort, 10_000)
+          if (ttsPid === sttPid) {
+            throw new Error('TTS and STT unexpectedly share one process')
           }
-          const idle = value.sttStates.find((state) => (
-            state.requestId === STT_REQUEST_ID && state.runtimeState === 'idle'
-          ))
-          if (idle && Date.now() - idle.at > 2_000) {
-            throw new Error('Faster Whisper completed without transcript text')
+          if (sampleIntervalMs > 0) {
+            const rootPid = await listeningPid(instance.port)
+            if (rootPid === null) {
+              throw new Error(`Electron root PID was unavailable on CDP port ${instance.port}`)
+            }
+            memorySampler = startProcessMemorySampler({
+              rootPid,
+              ttsPid,
+              sttPid,
+              intervalMs: sampleIntervalMs
+            })
           }
-          return false
-        },
-        'real Faster Whisper transcription',
-        timeoutMs
-      )
-      await waitFor(
-        () => readCapture(page),
-        (value) => {
-          const voiceError = value.voiceStates.find((state) => (
-            state.at >= play.at && state.runtimeState === 'error'
-          ))
-          if (voiceError) throw new Error(`Audio playback failed: ${voiceError.message ?? 'unknown'}`)
-          return value.voiceStates.some((state) => (
-            state.at >= play.at
-            && state.enabled
-            && state.runtimeState === 'idle'
-          ))
-        },
-        'real audio playback completion',
-        timeoutMs
-      )
-
-      transcript = speakingTranscript(transcribedCapture, STT_REQUEST_ID)
-      if (transcribedCapture.chatCompletes.length !== 1) {
-        throw new Error(
-          `Expected one chat completion, got ${transcribedCapture.chatCompletes.length}`
-        )
+        }
       }
     } else {
       const sourcePath = join(userDataDir, 'microphone-source.wav')
@@ -1186,6 +1482,12 @@ async function runVoiceSmoke(): Promise<string> {
       )
     }
 
+    if (!play) throw new Error('Voice smoke did not capture any playback')
+    if (memorySampler) {
+      memorySummary = summarizeMemorySamples(await memorySampler.stop())
+      memorySampler = null
+    }
+
     ttsPid = await waitForListeningPid(ttsPort, 10_000)
     sttPid = await waitForListeningPid(sttPort, 10_000)
     if (ttsPid === sttPid) throw new Error('TTS and STT unexpectedly share one process')
@@ -1216,6 +1518,7 @@ async function runVoiceSmoke(): Promise<string> {
     if (!await waitForProcessExit(sttPid, PROCESS_EXIT_TIMEOUT_MS)) {
       throw new Error(`Managed Faster Whisper process ${sttPid} did not exit after app close`)
     }
+    const soakMode = source === 'engine' && (rounds > 1 || sampleIntervalMs > 0)
     summary = source === 'microphone'
       ? (
         `Electron real microphone smoke passed: voice=${voice}, `
@@ -1223,11 +1526,20 @@ async function runVoiceSmoke(): Promise<string> {
         + `transcript=${transcript}, ttsPid=${ttsPid} exited, `
         + `sttPid=${sttPid} exited, elapsedMs=${Date.now() - startedAt}`
       )
-      : (
-        `Electron real voice smoke passed: voice=${voice}, bytes=${play.byteLength}, `
-        + `wav=RIFF/WAVE, transcript=${transcript}, ttsPid=${ttsPid} exited, `
-        + `sttPid=${sttPid} exited, elapsedMs=${Date.now() - startedAt}`
-      )
+      : soakMode
+        ? (
+          `Electron real voice soak passed: voice=${voice}, rounds=${rounds}, `
+          + `transcriptChecks=${rounds}/${rounds}, lastBytes=${play.byteLength}, `
+          + `wav=RIFF/WAVE, lastTranscript=${transcript}, `
+          + `${memorySummary || 'memorySampler=off'}, `
+          + `ttsPid=${ttsPid} exited, sttPid=${sttPid} exited, `
+          + `elapsedMs=${Date.now() - startedAt}`
+        )
+        : (
+          `Electron real voice smoke passed: voice=${voice}, bytes=${play.byteLength}, `
+          + `wav=RIFF/WAVE, transcript=${transcript}, ttsPid=${ttsPid} exited, `
+          + `sttPid=${sttPid} exited, elapsedMs=${Date.now() - startedAt}`
+        )
   } catch (error) {
     failure = error
     if (instance) {
@@ -1236,6 +1548,14 @@ async function runVoiceSmoke(): Promise<string> {
       if (logs.stderr.trim()) console.error(`Electron stderr:\n${logs.stderr.trim()}`)
     }
   } finally {
+    if (memorySampler) {
+      try {
+        await memorySampler.stop()
+      } catch {
+        // The primary failure is reported above.
+      }
+      memorySampler = null
+    }
     if (instance) {
       try {
         await instance.close()
