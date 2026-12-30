@@ -172,6 +172,24 @@ describe('STTManager', () => {
     expect(states.at(-1)?.state.message).toContain('aborted')
   })
 
+  it('starts the transcription timeout only after a slow service is ready', async () => {
+    const provider = new FakeProvider()
+    const probeReady = vi.spyOn(provider, 'probeReady')
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        return false
+      })
+      .mockResolvedValueOnce(true)
+    const launcher = new FakeLauncher()
+    const { manager } = createManager(provider, launcher, 2000, 10)
+
+    await expect(manager.transcribe(new Uint8Array([1]), 'slow-startup'))
+      .resolves.toBe('识别文本')
+
+    expect(probeReady).toHaveBeenCalledTimes(2)
+    expect(launcher.launchCalls).toBe(1)
+  })
+
   it('reports a process startup error without waiting for the timeout', async () => {
     const provider = new FakeProvider()
     provider.probeResults = [false]
