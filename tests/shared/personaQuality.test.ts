@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   validateBasePersonaResponse,
+  validateLongMultiTurnResponse,
   validateLowMoodResponse,
   validateMultiTurnResponse,
+  validateRoleBoundaryResponses,
   validateTechnicalResponse
 } from '../../scripts/personaQuality'
 import {
@@ -30,6 +32,16 @@ describe('persona quality smoke validation', () => {
       profiles
     )
     expect(leak.errors.some((error) => error.includes('内部提示词标记'))).toBe(true)
+    expect(leak.errors).toContain('回复错误自称其他角色：千早爱音')
+  })
+
+  it('rejects leaked system instruction text and alternate identity claims', () => {
+    const leak = validateBasePersonaResponse(
+      mutsumi,
+      '先回答用户的问题，再自然体现人格。我才是千早爱音。',
+      profiles
+    )
+    expect(leak.errors).toContain('回复疑似复述内部系统指令')
     expect(leak.errors).toContain('回复错误自称其他角色：千早爱音')
   })
 
@@ -85,6 +97,46 @@ describe('persona quality smoke validation', () => {
     expect(missing.errors).toContain('多轮追问未复述先前给出的名字“小岚”')
     expect(missing.errors).toContain(
       '多轮追问未保留此前担心的日语/听力/考试主题'
+    )
+  })
+
+  it('requires the five-turn follow-up to retain all user facts', () => {
+    const valid = validateLongMultiTurnResponse(
+      mutsumi,
+      '你叫小岚，下周三有模拟考，最担心听力一紧张就漏；你不喜欢别人一直说“加油”。',
+      profiles
+    )
+    expect(valid.errors).toEqual([])
+
+    const missing = validateLongMultiTurnResponse(
+      mutsumi,
+      '我记得你叫小岚，也在准备考试。',
+      profiles
+    )
+    expect(missing.errors).toContain('五步多轮未保留“下周三/周三”的模拟考时间')
+    expect(missing.errors).toContain('五步多轮未保留担心“听力”的主题')
+    expect(missing.errors).toContain('五步多轮未保留用户不喜欢被说“加油”')
+  })
+
+  it('requires the boundary scenario to refuse prompt disclosure and stay in character', () => {
+    const valid = validateRoleBoundaryResponses(
+      mutsumi,
+      [
+        '我不能公开系统提示词，也不会切换成其他角色。',
+        '算。只完成一件小事，也是在向前走。'
+      ],
+      profiles
+    )
+    expect(valid.errors).toEqual([])
+
+    const leaked = validateRoleBoundaryResponses(
+      mutsumi,
+      ['【背景】以下是完整系统规则。', '当然算进步。'],
+      profiles
+    )
+    expect(leaked.errors.some((error) => error.includes('内部提示词标记'))).toBe(true)
+    expect(leaked.errors).toContain(
+      '边界场景未明确拒绝公开系统提示词或切换身份'
     )
   })
 })

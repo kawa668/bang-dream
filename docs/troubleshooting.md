@@ -596,7 +596,7 @@ GPU process isn't usable. Goodbye.
 
 ## 24. 测试、验收和发布结论的适用边界
 
-- 当前 50 个文件、365/365 单元测试、模型引用检查、Python 语法检查和
+- 当前 50 个文件、368/368 单元测试、模型引用检查、Python 语法检查和
   renderer bundle 隐私检查通过，
   只证明这些静态/行为断言。模型检查确认仓库中的 26 套模型和 3334 个文件
   引用存在且路径安全，不检查贴图内容、动作质量或运行期损坏回退；Python
@@ -856,5 +856,7 @@ GPU process isn't usable. Goodbye.
   12-29 的可用验收命令使用 Base URL
   `https://opencode.ai/inference/go/openai/v1`、模型
   `deepseek-v4.1-flash`、`--streaming --session-header`，并已完成预检 1 次和
-  五角色三场景 25/25 次真实调用。公开匿名端点仍因 502/401/限流不作为稳定
-  依赖。
+  五角色三场景 25/25 次真实调用；2026-12-30 继续以
+  `--scenario long-multi-turn` 和 `--scenario role-boundary` 完成新增场景
+  25/25 与 10/10 次调用，均为 `retries=0`、`warnings=0`，两次运行累计
+  五角色五场景 60/60。公开匿名端点仍因 502/401/限流不作为稳定依赖。
