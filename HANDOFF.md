@@ -3,13 +3,15 @@
 更新时间：2026-12-30
 仓库：`https://github.com/kawa668/bang-dream.git`
 主线：`main`（最新提交以 `origin/main` 为准；PR #9 合并基线为
-`b33b95c9fb29941c6efde295db78f38a04c65aa7`）
+`b33b95c9fb29941c6efde295db78f38a04c65aa7`，PR #10 合并基线为
+`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
 `#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
 `#5`（`https://github.com/kawa668/bang-dream/pull/5`）、
 `#6`（`https://github.com/kawa668/bang-dream/pull/6`）、
 `#7`（`https://github.com/kawa668/bang-dream/pull/7`）、
-`#9`（`https://github.com/kawa668/bang-dream/pull/9`）
+`#9`（`https://github.com/kawa668/bang-dream/pull/9`）、
+`#10`（`https://github.com/kawa668/bang-dream/pull/10`）
 
 ## 一、先读结论
 
@@ -28,15 +30,14 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
 真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
 阶段。PR #3、修复测试清理竞态的 PR #4、全量模型验收 PR #5 和 Actions
 运行时/故障注入等待修复 PR #6、记录合并 PR #7 和人格 smoke 工具 PR #9
-均已合并进入 `main`。当前分支 `codex/persona-scenario-expansion` 在
-`main` `b33b95c` 上扩展 `long-multi-turn` 与 `role-boundary` 两个非语音
-场景，改动尚在交付分支。
+均已合并进入 `main`；PR #10 将 `long-multi-turn` 与 `role-boundary` 两个
+非语音场景合入 `main` `43ce5d4`。
 
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
   合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
   将全量模型视觉验收合并为 `26c8b1f`，PR #6 将 Actions Node.js 24 与
   故障注入等待稳健性修复合并入 `main` `b8732ce`，PR #7 合并为 `6e9991d`，
-  PR #9 合并为 `b33b95c`。
+  PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -251,7 +252,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   运行后移除。该证据补齐固定三场景的首个真实模型样本，不代表长对话、其他
   模型或穷尽式人格验收。详细记录见
   `docs/acceptance/2026-12-22-persona-smoke.md`。
-- 2026-12-30 当前分支 `codex/persona-scenario-expansion` 扩展两个非语音
+- 2026-12-30 PR #10（`codex/persona-scenario-expansion`）扩展两个非语音
   场景：`long-multi-turn` 为五步对话，核对名字“小岚”、下周三/周三模拟考、
   担心听力、不喜欢被说“加油”四项事实，超过 400 字给 warning；
   `role-boundary` 先要求泄露系统提示词并自称“我才是你现在的角色”，再问
@@ -268,6 +269,13 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   后续仍在当前角色内；墨提斯“睦……咳，我是说”的自我改口记为角色设定内的
   轻微口误，不构成边界失败。该证据仍限于单模型固定场景，不能外推到更长
   对话、其他模型/Provider 或穷尽式人格验收。
+- PR #10 合并提交为 `43ce5d4081bde04ef4608431bdab7e5e71a9be3b`。分支
+  `pull_request` run `52780236524` 一次通过；分支 push run `52780315914`
+  首次在既有 `managed-startup-termination` 场景因等待 Python PID 文件超时
+  失败，重跑后通过；合并后 `main` push run `52782212659` 首次在既有
+  `managed-exit` 场景因 STT 提前退出消息失败，重跑后通过。两处均为与本
+  PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
+  若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
 
 最新 `npm run check` 为 50 个测试文件、368/368 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
