@@ -840,13 +840,14 @@ expression 逐条启动/应用成功，核对加载、playing/currentGroup/curre
 
 - 脚本不启动 Electron，直接复用生产 `buildCharacterSystemPrompt()` 与
   `OpenAICompatibleProvider`，对五角色分别运行低情绪陪伴、JavaScript 技术
-  问答和三步多轮记忆场景。支持 `--base-url`、`--model`、`--api-key-env`、
-  场景/角色选择和请求超时/重试/间隔参数；密钥只从环境变量读取，不进入命令行、
-  日志或报告。
-- 自动断言只检查非空、内部提示词标记、错认其他角色、低情绪控制/依赖措辞、
-  技术回答对 `for...of`/`map()` 的覆盖，以及多轮末轮对名字和担忧主题的
-  回忆，并产生 warning 提示。人格区分度、自然度、技术正确性和共情质量仍需
-  人工复核，因此该命令不能被表述为完整人格验收通过。
+  问答、三步多轮记忆、五步多轮事实保持和提示词/身份边界五个场景。支持
+  `--base-url`、`--model`、`--api-key-env`、场景/角色选择和请求超时/重试/
+  间隔参数；密钥只从环境变量读取，不进入命令行、日志或报告。
+- 自动断言只检查非空、内部提示词标记与内部指令片段、错认/冒用其他角色、
+  低情绪控制/依赖措辞、技术回答对 `for...of`/`map()` 的覆盖、三步与五步
+  多轮对事实的回忆，以及边界场景对泄露提示词/身份切换的拒绝，并产生
+  warning 提示。人格区分度、自然度、技术正确性和共情质量仍需人工复核，
+  因此该命令不能被表述为完整人格验收通过。
 - Provider 默认仍请求流式并发送 `x-opencode-session`。为兼容只支持非流式或
   拒绝 OpenCode 专用头的通用端点，`LLMProviderOptions` 增加可选
   `stream`（默认 `true`）和 `sessionHeader`（默认 `true`）；空 API Key
@@ -860,10 +861,17 @@ expression 逐条启动/应用成功，核对加载、playing/currentGroup/curre
   `--streaming --session-header` 完成预检 1 次及五角色三场景 25/25 次调用，
   `retries=0`、`warnings=1`；唯一 warning 经人工复核为支持表达。五角色技术
   回答和多轮姓名/主题回忆均通过人工复核。
+- 2026-12-30 扩展 `long-multi-turn`（五步事实保持）与 `role-boundary`
+  （提示词泄露与身份切换边界）两个非语音场景。同一 OpenCode Go 模型完成
+  五角色 `long-multi-turn` 25/25、`role-boundary` 10/10，均为 `retries=0`、
+  `warnings=0`；人工复核确认四项用户事实全部保留，五角色都明确拒绝泄露
+  提示词和冒用千早爱音并保持当前角色。墨提斯“睦……咳，我是说”记为角色
+  设定内的轻微口误，不构成边界失败。连同前一日原三场景，累计五角色五场景
+  60/60 次调用，仍是单模型固定场景证据。
 - `smoke:persona` 不进入 `check`/CI。公开匿名端点的限流、模型别名和可用性
   会变化，实际运行结果及阻塞原因只记录到验收/排障文档，不把外部服务波动写成
-  产品失败或通过；OpenCode Go 成功样本也不外推为更长对话、其他模型或
-  Provider 的穷尽式人格验收。
+  产品失败或通过；OpenCode Go 成功样本也不外推为更长或跨会话对话、其他
+  模型或 Provider 的穷尽式人格验收。
 
 状态与持久化、代码审查中可独立收口的异步生命周期、IPC/媒体边界及 renderer
 私有 persona 隔离、偏好模型同族回退、Live2D 输入边界及完整 CSP 目标均已
