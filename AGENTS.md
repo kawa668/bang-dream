@@ -22,13 +22,14 @@ PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
 （`26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`）、PR #6
 （`b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`）、PR #7
 （`6e9991d3565687e1abdf81cea90349019de4d9b1`）和 PR #9
-（`b33b95c9fb29941c6efde295db78f38a04c65aa7`）。PR #3 合并后的
+（`b33b95c9fb29941c6efde295db78f38a04c65aa7`）、PR #10
+（`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）。PR #3 合并后的
 Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4
 将该修复带入 `main`；PR #5 合入 26 套模型全量 motions/expressions
 采样帧验收；PR #6 合入 GitHub Actions Node.js 24 运行时升级与故障注入
 条件等待稳健性修复；PR #9 合入真实 LLM 人格场景 smoke 工具与 OpenCode Go
-三场景验收。当前分支 `codex/persona-scenario-expansion` 在其上扩展五步
-多轮与提示词/身份边界场景，当前测试为 50 个文件、368/368 项。
+三场景验收；PR #10 在其上合入五步多轮与提示词/身份边界两个场景。当前
+`main` 测试为 50 个文件、368/368 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -758,7 +759,7 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   OpenCode Go 成功样本仅覆盖单模型固定三场景，仍不是穷尽式人格验收。详见
   `docs/acceptance/2026-12-22-persona-smoke.md`。
 
-2026-12-30 人格场景 smoke 扩展两个非语音场景（交付分支，尚未合并）：
+2026-12-30 人格场景 smoke 扩展两个非语音场景（PR #10 已合并）：
 
 - `long-multi-turn` 为五步对话，在第 5 步核对是否保留名字“小岚”、
   下周三/周三模拟考、担心听力、不喜欢被说“加油”四项事实；复述超过 400 字
@@ -783,6 +784,13 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
 - 本地 `npm run check` 通过：50 个测试文件、368/368 项测试，26 套模型
   3334 个引用、Python、生产构建、renderer bundle 隐私与严格 CSP 门禁通过；
   仅保留既有 `vendor/live2d.min.js` classic-script warning。
+- PR #10 合并提交为 `43ce5d4081bde04ef4608431bdab7e5e71a9be3b`。分支
+  `pull_request` run `52780236524` 一次通过；分支 push run `52780315914`
+  首次在既有 `managed-startup-termination` 场景因等待 Python PID 文件超时
+  失败，重跑后通过；合并后 `main` push run `52782212659` 首次在既有
+  `managed-exit` 场景因 STT 提前退出消息失败，重跑后通过。两处均为与本
+  PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
+  若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
 
 ## 文档索引
 
