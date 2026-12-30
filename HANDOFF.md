@@ -5,7 +5,8 @@
 主线：`main`（最新提交以 `origin/main` 为准；PR #9 合并基线为
 `b33b95c9fb29941c6efde295db78f38a04c65aa7`，PR #10 合并基线为
 `43ce5d4081bde04ef4608431bdab7e5e71a9be3b`，PR #8 合并基线为
-`7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`）
+`7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`，PR #13 合并基线为
+`18071995e1786f6a3cbf2423b1223131e0380223`）
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
 `#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
 `#5`（`https://github.com/kawa668/bang-dream/pull/5`）、
@@ -13,7 +14,10 @@
 `#7`（`https://github.com/kawa668/bang-dream/pull/7`）、
 `#8`（`https://github.com/kawa668/bang-dream/pull/8`）、
 `#9`（`https://github.com/kawa668/bang-dream/pull/9`）、
-`#10`（`https://github.com/kawa668/bang-dream/pull/10`）
+`#10`（`https://github.com/kawa668/bang-dream/pull/10`）、
+`#11`（`https://github.com/kawa668/bang-dream/pull/11`）、
+`#12`（`https://github.com/kawa668/bang-dream/pull/12`）、
+`#13`（`https://github.com/kawa668/bang-dream/pull/13`）
 
 ## 一、先读结论
 
@@ -40,7 +44,9 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
   将全量模型视觉验收合并为 `26c8b1f`，PR #6 将 Actions Node.js 24 与
   故障注入等待稳健性修复合并入 `main` `b8732ce`，PR #7 合并为 `6e9991d`，
-  PR #8 合并为 `7d0ee3b`，PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`。
+  PR #8 合并为 `7d0ee3b`，PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`，
+  PR #11 和 PR #12 分别记录人格场景与语音 soak 合并状态，PR #13 合并为
+  `1807199`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -48,7 +54,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
   Windows 偶发 `ENOTEMPTY`。后续提交增加
   `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试，经 PR #4
-  合入 `main`；当前 `main` 本地完整门禁为 50 个测试文件、368/368 项通过。
+  合入 `main`；当前 `main` 本地完整门禁为 50 个测试文件、369/369 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -295,7 +301,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `managed-exit` 场景因 STT 提前退出消息失败，重跑后通过。两处均为与本
   PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
   若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
-- 2026-12-31 分支 `codex/voice-timeout-ci-hardening` 处理上述两处握手时序：
+- 2026-12-31 PR #13（`codex/voice-timeout-ci-hardening`）处理上述两处握手时序：
   `STTManager.transcribe()` 原先在冷启动前启动转写超时，Windows runner
   冷启动慢时会被转写 `AbortController` 抢先中止并误报“语音识别服务启动
   已取消”；现将转写计时严格限定在服务就绪后的转录阶段，启动阶段只受
@@ -303,15 +309,18 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   少于共享 runner 偶发冷启动耗时，现使用 10 秒启动/超时预算和 3 秒事件宽限，
   PID 等待预算与其对齐，并让 hanging Python 脚本直接使用内建 `open()` 写
   PID，减少无关导入开销。启动取消、TTS/STT 真实启动超时及 PID 退出断言均
-  保留。新增慢启动超过转写阈值仍可正常转录的回归测试；当前分支
+  保留。新增慢启动超过转写阈值仍可正常转录的回归测试；合并前
   `npm run check` 为 50 个测试文件、369/369 项，`npm run fault:electron`
   十五类场景通过，其中 STT 提前退出约 2.0 秒进入 error、TTS 启动禁用约
   4ms 进入 off、TTS/STT 启动超时约 10.02 秒进入 error 且 PID 均退出。
   本机首次全量故障注入在未修改的 `chat-restart-context` 因重启前
   `memory.json` 仅写入两条而不是预期三条失败，立即重跑十五类全部通过；该
-  场景保留为后续 CI 观察项，本分支不改动其持久化逻辑。
+  场景保留为后续 CI 观察项，本 PR 未改动其持久化逻辑。PR #13 已合并提交为
+  `18071995e1786f6a3cbf2423b1223131e0380223`；分支 push run
+  `52790276491` 与 pull_request run `52790328590` 均通过，合并后 `main`
+  push run `52790940795` 一次通过（2m0s）。
 
-当前分支 `npm run check` 为 50 个测试文件、369/369 项测试通过，26 套模型 3334
+当前 `main` 的 `npm run check` 为 50 个测试文件、369/369 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
 若叶睦` 与 12/30 轮 engine soak 通过。完整边界见下文；麦克风验收仍是页面
