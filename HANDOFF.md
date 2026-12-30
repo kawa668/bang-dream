@@ -1,6 +1,6 @@
 # 项目交接
 
-更新时间：2026-12-30
+更新时间：2026-12-31
 仓库：`https://github.com/kawa668/bang-dream.git`
 主线：`main`（最新提交以 `origin/main` 为准；PR #9 合并基线为
 `b33b95c9fb29941c6efde295db78f38a04c65aa7`，PR #10 合并基线为
@@ -295,8 +295,23 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `managed-exit` 场景因 STT 提前退出消息失败，重跑后通过。两处均为与本
   PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
   若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
+- 2026-12-31 分支 `codex/voice-timeout-ci-hardening` 处理上述两处握手时序：
+  `STTManager.transcribe()` 原先在冷启动前启动转写超时，Windows runner
+  冷启动慢时会被转写 `AbortController` 抢先中止并误报“语音识别服务启动
+  已取消”；现将转写计时严格限定在服务就绪后的转录阶段，启动阶段只受
+  `sttTimeoutMs` 和销毁取消控制。真实 Python 启动终止场景的原 1.5 秒预算
+  少于共享 runner 偶发冷启动耗时，现使用 10 秒启动/超时预算和 3 秒事件宽限，
+  PID 等待预算与其对齐，并让 hanging Python 脚本直接使用内建 `open()` 写
+  PID，减少无关导入开销。启动取消、TTS/STT 真实启动超时及 PID 退出断言均
+  保留。新增慢启动超过转写阈值仍可正常转录的回归测试；当前分支
+  `npm run check` 为 50 个测试文件、369/369 项，`npm run fault:electron`
+  十五类场景通过，其中 STT 提前退出约 2.0 秒进入 error、TTS 启动禁用约
+  4ms 进入 off、TTS/STT 启动超时约 10.02 秒进入 error 且 PID 均退出。
+  本机首次全量故障注入在未修改的 `chat-restart-context` 因重启前
+  `memory.json` 仅写入两条而不是预期三条失败，立即重跑十五类全部通过；该
+  场景保留为后续 CI 观察项，本分支不改动其持久化逻辑。
 
-最新 `npm run check` 为 50 个测试文件、368/368 项测试通过，26 套模型 3334
+当前分支 `npm run check` 为 50 个测试文件、369/369 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
 若叶睦` 与 12/30 轮 engine soak 通过。完整边界见下文；麦克风验收仍是页面
