@@ -77,6 +77,37 @@ transcript=こんにちは。今日はとても良い天気ですね。一緒に
 ttsPid=13592 exited, sttPid=20920 exited, elapsedMs=52708
 ```
 
-同一工作区最终 `npm run check` 通过：49 个测试文件、359/359 项测试，26 套
+当时同一工作区最终 `npm run check` 通过：49 个测试文件、359/359 项测试，26 套
 模型 3334 个引用、Python 语法、生产构建以及 renderer bundle 隐私和严格 CSP
 门禁全部通过；构建仍只有既有的 `vendor/live2d.min.js` classic-script warning。
+
+## 2026-12-30 合并最新 main 后复验
+
+PR #8 分支合并最新 `main`（含五场景人格 smoke）后，在重新生成的生产构建上
+复验：
+
+```text
+Electron real voice soak passed: voice=若叶睦, rounds=12,
+transcriptChecks=12/12, lastBytes=403244, wav=RIFF/WAVE,
+lastTranscript=こんにちは。今日はとても良い天気ですね。一緒に練習しましょう。,
+memorySamples=34, firstWorkingSetMiB=4433.4, peakWorkingSetMiB=4472.4,
+firstPrivateMiB=11069.0, lastPrivateMiB=11020.6, peakPrivateMiB=11479.3,
+deltaPrivateMiB=-48.4, peakGpuComputeMiB=n/a,
+ttsPid=37132 exited, sttPid=18516 exited, elapsedMs=196230
+```
+
+单轮默认入口回归：
+
+```text
+Electron real voice smoke passed: voice=若叶睦, bytes=426284, wav=RIFF/WAVE,
+transcript=こんにちは。今日はとても良い天気ですね。一緒に練習しましょう。,
+ttsPid=600 exited, sttPid=40344 exited, elapsedMs=46566
+```
+
+当前完整门禁 `npm run check` 通过：50 个测试文件、368/368 项测试，26 套模型
+3334 个引用、Python 语法、生产构建以及 renderer bundle 隐私和严格 CSP 门禁
+全部通过；构建仍只有既有 `vendor/live2d.min.js` classic-script warning。
+
+本次默认 12 轮私有内存差值为 `-48.4 MiB`，只代表这一轮采样首末值变化，
+不证明没有泄漏或长时间稳定；34 次采样仍未做趋势回归、稳态判定或泄漏阈值
+分析，也仍限于单音色、固定合成句、mock LLM 的中短时运行。
