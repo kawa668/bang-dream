@@ -53,14 +53,15 @@ export class STTManager {
     this.activeRequestId = requestId
     const controller = new AbortController()
     this.activeController = controller
-    const timer = setTimeout(
-      () => controller.abort(),
-      this.config.transcriptionTimeoutMs
-    )
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await this.ensureStarted(requestId, controller.signal)
       if (this.disposed || controller.signal.aborted) return ''
       this.setRuntimeState('transcribing', requestId)
+      timer = setTimeout(
+        () => controller.abort(),
+        this.config.transcriptionTimeoutMs
+      )
       const text = await this.config.provider.transcribe(audio, 'auto', controller.signal)
       if (this.disposed || controller.signal.aborted) return ''
       this.setRuntimeState('idle', requestId)
@@ -71,7 +72,7 @@ export class STTManager {
       if (!this.disposed) this.setRuntimeState('error', requestId, errorText(error))
       return ''
     } finally {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       if (this.activeController === controller) this.activeController = null
       this.activeRequestId = null
     }

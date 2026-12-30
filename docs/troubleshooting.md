@@ -596,7 +596,7 @@ GPU process isn't usable. Goodbye.
 
 ## 24. 测试、验收和发布结论的适用边界
 
-- 当前 50 个文件、368/368 单元测试、模型引用检查、Python 语法检查和
+- 当前 50 个文件、369/369 单元测试、模型引用检查、Python 语法检查和
   renderer bundle 隐私检查通过，
   只证明这些静态/行为断言。模型检查确认仓库中的 26 套模型和 3334 个文件
   引用存在且路径安全，不检查贴图内容、动作质量或运行期损坏回退；Python
@@ -873,3 +873,33 @@ GPU process isn't usable. Goodbye.
   `--scenario long-multi-turn` 和 `--scenario role-boundary` 完成新增场景
   25/25 与 10/10 次调用，均为 `retries=0`、`warnings=0`，两次运行累计
   五角色五场景 60/60。公开匿名端点仍因 502/401/限流不作为稳定依赖。
+
+## 30. Windows CI 故障注入的 STT 超时与 Python 冷启动抖动
+
+现象：
+
+- 同提交另一套 Windows `Check` 通过，而失败运行在
+  `managed-startup-termination` 报 `Timed out waiting for TTS startup
+  cancellation PID file`，或在 `managed-exit` 观察到的 STT 消息为
+  “语音识别服务启动已取消”，没有出现预期的“语音识别服务启动失败”。
+
+已确认原因与处理：
+
+- `STTManager.transcribe()` 原先把 `transcriptionTimeoutMs` 从调用开始即
+  启动，计时覆盖了探测、拉起和等待服务就绪的整个冷启动。测试同时把
+  `sttTimeoutMs` 和 `transcriptionTimeoutMs` 设为 5 秒时，共享 runner
+  的 Python 冷启动若先触发转写计时，就会用 `AbortController` 中止启动
+  轮询并报取消，而不是观察子进程提前退出。
+- 现在转写计时仅在 `ensureStarted()` 完成后启动；服务启动阶段只受
+  `sttTimeoutMs`、销毁取消和进程退出控制。销毁仍会中止启动或转写，
+  启动提前退出仍优先报告启动失败，真正挂起的转写仍按原阈值中止。
+- `managed-startup-termination` 需要在超时前写出 PID 再验证取消，原 1.5 秒
+  测试预算不足以覆盖共享 Windows runner 的偶发 Python 冷启动。现改为
+  10 秒启动/超时预算和 3 秒事件宽限，PID 等待上限与其对齐，并让挂起脚本
+  用内建 `open()` 写 PID、移除 `pathlib` 导入。产品默认启动/转写超时不变。
+- 验证结果：慢启动测试通过；完整 `npm run check` 为 50 个测试文件、
+  369/369 项；`npm run fault:electron` 十五类通过，STT 提前退出约 2.0 秒、
+  TTS 启动禁用约 4ms、TTS/STT 启动超时约 10.02 秒且 PID 均退出。
+- 排查时应区分三件事：真实子进程是否提前退出、启动轮询是否被错误的转写
+  计时中止、以及测试预算是否短于 runner 冷启动。不要只提高 PID 等待上限；
+  若管理器已因超时杀掉进程，延长等待无法形成有效取消证据。

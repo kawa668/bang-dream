@@ -678,10 +678,10 @@ async function cleanupProcessQuietly(pid: number): Promise<void> {
 
 function hangingPythonSource(pidFile: string): string {
   return [
-    'from pathlib import Path',
     'import os',
     'import time',
-    `Path(${JSON.stringify(pidFile)}).write_text(str(os.getpid()), encoding="utf-8")`,
+    `with open(${JSON.stringify(pidFile)}, "w", encoding="utf-8") as pid_file:`,
+    '    pid_file.write(str(os.getpid()))',
     'while True:',
     '    time.sleep(10)',
     ''
@@ -1894,8 +1894,10 @@ async function injectManagedProcessStartupTermination(
   config.voice.sttEndpoint = `http://127.0.0.1:${sttPort}`
   config.voice.gptSovitsDir = gptSovitsDir
   config.voice.trainingAudioDir = trainingAudioDir
-  config.voice.startupTimeoutMs = 1_500
-  config.voice.sttTimeoutMs = 1_500
+  const startupTerminationTimeoutMs = 10_000
+  const startupTerminationGraceMs = 3_000
+  config.voice.startupTimeoutMs = startupTerminationTimeoutMs
+  config.voice.sttTimeoutMs = startupTerminationTimeoutMs
   config.voice.sttTranscriptionTimeoutMs = 5_000
   await writeConfig(userDataDir, config)
 
@@ -1915,7 +1917,11 @@ async function injectManagedProcessStartupTermination(
       window.api.setVoiceEnabled('tts-startup-cancel', true)
       return true
     })()`)
-    const canceledTtsPid = await waitForPidFile(ttsPidFile, 'TTS startup cancellation')
+    const canceledTtsPid = await waitForPidFile(
+      ttsPidFile,
+      'TTS startup cancellation',
+      startupTerminationTimeoutMs + 2_000
+    )
     spawnedPids.add(canceledTtsPid)
     expectCondition(
       isProcessAlive(canceledTtsPid),
@@ -1946,7 +1952,11 @@ async function injectManagedProcessStartupTermination(
       window.api.setVoiceEnabled('tts-startup-timeout', true)
       return true
     })()`)
-    const timedOutTtsPid = await waitForPidFile(ttsPidFile, 'TTS startup timeout')
+    const timedOutTtsPid = await waitForPidFile(
+      ttsPidFile,
+      'TTS startup timeout',
+      startupTerminationTimeoutMs + 2_000
+    )
     spawnedPids.add(timedOutTtsPid)
     expectCondition(
       isProcessAlive(timedOutTtsPid),
@@ -1968,7 +1978,7 @@ async function injectManagedProcessStartupTermination(
       `Unexpected TTS startup timeout message: ${ttsTimeoutEvent.payload?.state?.message ?? ''}`
     )
     expectCondition(
-      ttsTimeoutMs < 4_500,
+      ttsTimeoutMs < startupTerminationTimeoutMs + startupTerminationGraceMs,
       `TTS startup timeout took too long: ${ttsTimeoutMs}ms`
     )
     await waitForProcessGone(timedOutTtsPid, 'TTS startup timeout')
@@ -1979,7 +1989,11 @@ async function injectManagedProcessStartupTermination(
       window.api.transcribeAudio('stt-startup-timeout', new Uint8Array([1, 2, 3, 4]))
       return true
     })()`)
-    const timedOutSttPid = await waitForPidFile(sttPidFile, 'STT startup timeout')
+    const timedOutSttPid = await waitForPidFile(
+      sttPidFile,
+      'STT startup timeout',
+      startupTerminationTimeoutMs + 2_000
+    )
     spawnedPids.add(timedOutSttPid)
     expectCondition(
       isProcessAlive(timedOutSttPid),
@@ -2001,7 +2015,7 @@ async function injectManagedProcessStartupTermination(
       `Unexpected STT startup timeout message: ${sttTimeoutEvent.payload?.state?.message ?? ''}`
     )
     expectCondition(
-      sttTimeoutMs < 4_500,
+      sttTimeoutMs < startupTerminationTimeoutMs + startupTerminationGraceMs,
       `STT startup timeout took too long: ${sttTimeoutMs}ms`
     )
     await waitForProcessGone(timedOutSttPid, 'STT startup timeout')

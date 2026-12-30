@@ -216,7 +216,7 @@ Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了�
 全量模型视觉验收合并为 `26c8b1f`，合并后 Windows `Check` run
 `50937505263` 通过；PR #6 再将 Actions Node.js 24 与故障注入等待修复合并
 入 `main` `b8732ce`，合并后 run `50948359268` 通过。当前完整门禁为
-50 个文件、368/368 项通过。
+50 个文件、369/369 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
 关系记忆成功计数、阶段推进、角色隔离、跨重启恢复和失败路径验收。详细证据见
@@ -341,7 +341,7 @@ Electron fault injection passed:
 - 写屏障失败路径通过：真实 rename 失败后缓冲 complete 放行，回合保留且未提交配置不生效
 - 语音代际通过：旧 STT 结果丢弃、新结果送达、外部 TTS/STT 未被停用或退出误杀
 - 真实 Python 子进程提前退出通过：TTS 约 2.1 秒、STT 约 2.0 秒内进入 error，未等待完整启动超时
-- 真实 Python 启动终止通过：TTS 禁用约 5ms 进入 off，TTS/STT 超时约 1.54 秒进入 error，三者 PID 均已退出
+- 真实 Python 启动终止通过：TTS 禁用约 4ms 进入 off，TTS/STT 约 10.02 秒超时进入 error，三者 PID 均已退出
 - 真实 Python 运行中强制退出通过：TTS 停用约 5.02 秒进入 off、STT 应用退出约 5.09 秒，均确认 PID 已退出
 - TTS 启停交错通过：旧探测未收敛时约 0.95 秒内启动新 PID；运行中服务禁用并立即重新启用约 2.07 秒完成替换，最终 off 且无错误事件
 - 语音端口复用通过：托管服务崩溃后外部服务接管端口，TTS/STT 未误杀外部进程且未重复拉起
@@ -353,7 +353,10 @@ Electron fault injection passed:
 目录触发真实 rename `EPERM` 并验证缓冲 complete 放行。托管进程场景复制本机
 真实 Python 解释器，TTS 运行受控假 `api_v2.py` 后退出，STT 运行仓库真实
 `scripts/asr_api.py` 并在 `torch` stub 导入时退出；另用无限挂起的受控脚本和
-`torch` stub 验证启动中禁用、TTS/STT 启动超时后对应 PID 退出。它验证启动错配
+`torch` stub 验证启动中禁用、TTS/STT 启动超时后对应 PID 退出。启动终止场景
+使用 10 秒启动/超时预算和 3 秒事件宽限，避免共享 Windows runner 的 Python
+冷启动波动先耗尽测试预算；挂起脚本直接使用内建 `open()` 写 PID。STT 服务
+启动阶段不受 5 秒转写阈值控制，服务就绪后才启动转写计时。它验证启动错配
 恢复、连接中断、事件代际、外部服务存活、真实原子写屏障成功/失败、提前退出
 和启动挂起终止；运行中服务场景还让受控真实 Python HTTP 服务忽略
 `/control?command=exit`，确认 TTS 停用和 Electron 退出都在 5 秒等待后强制
@@ -623,8 +626,8 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
   入 `main` `b8732ce`，合并后 run `50948359268` 通过。真实 Python 成功
   启动的 active force-exit 与端口复用故障注入场景，其
   `startupTimeoutMs`、`sttTimeoutMs` 和对应就绪事件等待也使用 30 秒测试
-  预算；故意验证 1.5 秒启动超时、强制退出和启停交错业务阈值不变。本地
-  完整门禁为 50 个文件、368/368 项。
+  预算；启动终止场景使用 10 秒启动/超时预算与 3 秒事件宽限，强制退出和
+  启停交错业务阈值不变。本地完整门禁为 50 个文件、369/369 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

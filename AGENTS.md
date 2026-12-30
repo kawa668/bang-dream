@@ -818,6 +818,23 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
   若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
 
+2026-12-31 语音超时边界与故障注入稳定性修复（分支
+`codex/voice-timeout-ci-hardening`，待合并）：
+
+- `STTManager` 的服务启动阶段不再受 `transcriptionTimeoutMs` 控制；转写计时
+  仅在服务就绪并进入 `transcribing` 后启动。启动阶段只使用
+  `sttTimeoutMs` 和销毁取消，销毁仍会立即中止启动轮询或转写。新增慢启动
+  超过转写阈值但最终正常转录的回归测试。
+- `managed-startup-termination` 的 TTS/STT 测试启动预算由 1.5 秒调整为
+  10 秒，事件宽限 3 秒，PID 文件等待使用 12 秒上限；取消启动、启动超时和
+  PID 退出断言保留。挂起 Python 脚本改用内建 `open()` 写 PID，避免
+  `pathlib` 冷启动导入开销；产品默认超时不变。
+- 当前分支 `npm run check` 为 50 个测试文件、369/369 项测试通过；十五类
+  `npm run fault:electron` 通过，STT 提前退出约 2.0 秒、TTS 启动禁用约
+  4ms、TTS/STT 启动超时约 10.02 秒且 PID 均退出。本机首次故障注入在未修改
+  的 `chat-restart-context` 因重启前记忆仅两条失败，重跑十五类全部通过；
+  该场景留作后续 CI 观察项。
+
 ## 文档索引
 
 - `HANDOFF.md`：新对话的首选入口，记录当前状态、验证边界和下一步。
