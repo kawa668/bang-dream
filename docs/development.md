@@ -86,6 +86,7 @@ npm run smoke:electron
 npm run smoke:models
 npm run smoke:models:full
 npm run fault:electron
+npm run smoke:persona
 npm run smoke:voice -- --voice 若叶睦
 npm run smoke:voice:soak -- --voice 若叶睦
 npm run smoke:microphone -- --voice 若叶睦
@@ -100,13 +101,58 @@ Vitest 测试、生产构建和 renderer bundle 门禁。`check:bundle` 扫描
 会启动真实 Electron
 窗口，因此不包含在 `check` 中；应先完成构建，再分别运行。两个模型视觉命令
 还要求可见桌面 WebGL；`smoke:voice`
-、`smoke:voice:soak` 与 `smoke:microphone` 还要求本机 GPT-SoVITS/
-Faster Whisper 依赖、权重、参考音频和 GPU，`smoke:microphone` 另外依赖
-本机默认扬声器与麦克风，默认不进入 CI。
+、`smoke:voice:soak` 与 `smoke:microphone` 还要求本机 GPT-SoVITS/Faster
+Whisper 依赖、权重、
+参考音频和 GPU，`smoke:microphone` 另外依赖本机默认扬声器与麦克风，默认
+不进入 CI。`smoke:persona` 不启动 Electron，而是访问外部或用户指定的
+OpenAI 兼容服务，同样不进入 `check` 或 CI。
+
+`smoke:persona` 默认对公开无密钥端点执行五角色五个场景：低情绪陪伴
+（`low-mood`）、JavaScript 技术问答（`technical`）、三步多轮（`multi-turn`）、
+五步多轮事实保持（`long-multi-turn`）和提示词/身份边界（`role-boundary`），
+并对结构性问题做自动检查；输出仍需人工复核人格区分度、自然度、技术正确性
+和共情质量：
+
+```powershell
+$env:NODE_USE_ENV_PROXY = '1'
+$env:HTTPS_PROXY = 'http://127.0.0.1:7897'
+$env:HTTP_PROXY = 'http://127.0.0.1:7897'
+npm run smoke:persona
+```
+
+公开匿名端点可能限流或下线模型，可显式传 `--model`，或使用
+`--base-url`、`--model` 和 `--api-key-env <ENV_NAME>` 指向自备端点。密钥
+只从指定环境变量读取，不作为命令行文本传递。`--scenario` 可取 `all` 或
+`low-mood`、`technical`、`multi-turn`、`long-multi-turn`、`role-boundary`；
+`--character` 可取 `all` 或任一 `CharacterId`。脚本默认非流式并关闭
+OpenCode 专用 session 头，以适配通用端点；要求流式或 session 头的服务显式
+传 `--streaming`、`--session-header`。产品 Provider 默认仍请求流式并保留
+该头。请求重试、间隔和超时分别由 `--attempts`、`--retry-delay-ms`、
+`--request-delay-ms`、`--timeout-ms` 控制。
+
+OpenCode Go 当前验收使用：
+
+```powershell
+npm run smoke:persona -- `
+  --base-url https://opencode.ai/inference/go/openai/v1 `
+  --model deepseek-v4.1-flash `
+  --api-key-env OPENCODE_GO_API_KEY `
+  --streaming --session-header
+```
+
+2026-12-29 以该端点和参数完成原三场景：预检 1 次加正式 25/25 次调用，
+`retries=0`、`warnings=1`；人工复核确认五角色低情绪支持、技术正确性、
+角色区分度和三步多轮回忆通过。2026-12-30 分别以 `--scenario long-multi-turn`
+和 `--scenario role-boundary` 完成扩展复验：五步多轮 25/25、身份边界
+10/10，均为 `retries=0`、`warnings=0`，人工复核确认四项事实保留、明确
+拒绝提示词泄露和身份冒用且后续仍在当前角色内。两次运行累计五角色五场景
+60/60 次调用；结果仍限于单模型固定场景，详见
+`docs/acceptance/2026-12-22-persona-smoke.md`。
 
 当前测试覆盖方向：
 
-- LLM URL、SSE、尾行、超时、取消、空配置提示。
+- LLM URL、SSE、尾行、超时、取消、空配置提示，以及可选非流式请求、空密钥
+  省略 Authorization 头和 OpenCode session 头的显式关闭。
 - 聊天 busy、历史成功-only 回合写入、requestId 隔离，以及失败、取消和空回复
   不污染后续 Provider payload；取消终态、迟到 chunk 丢弃、清空与发送受理
   顺序、写盘失败放行与成功丢弃旧回合的事件屏障、STT speech epoch 和面板
@@ -170,7 +216,7 @@ Windows `Check` 均通过，合并后的 `main` 运行 `50631287976` 暴露了�
 全量模型视觉验收合并为 `26c8b1f`，合并后 Windows `Check` run
 `50937505263` 通过；PR #6 再将 Actions Node.js 24 与故障注入等待修复合并
 入 `main` `b8732ce`，合并后 run `50948359268` 通过。当前完整门禁为
-49 个文件、359/359 项通过。
+50 个文件、368/368 项通过。
 
 2026-12-02 已在隔离生产目录成功渲染透明窗口、Live2D 和完整控制面板，并完成
 关系记忆成功计数、阶段推进、角色隔离、跨重启恢复和失败路径验收。详细证据见
@@ -573,7 +619,7 @@ TTS/STT 相关字段目前需要直接编辑测试用户的 `config.json`。修�
   启动的 active force-exit 与端口复用故障注入场景，其
   `startupTimeoutMs`、`sttTimeoutMs` 和对应就绪事件等待也使用 30 秒测试
   预算；故意验证 1.5 秒启动超时、强制退出和启停交错业务阈值不变。本地
-  完整门禁为 49 个文件、359/359 项。
+  完整门禁为 50 个文件、368/368 项。
 - renderer 已有生产严格 CSP 和仅限本地调试的 Vite 开发策略；CSP 不替代
   Electron 导航、IPC、媒体权限或安装包安全边界。
 - 没有 Git LFS 配置。

@@ -596,7 +596,7 @@ GPU process isn't usable. Goodbye.
 
 ## 24. 测试、验收和发布结论的适用边界
 
-- 当前 49 个文件、359/359 单元测试、模型引用检查、Python 语法检查和
+- 当前 50 个文件、368/368 单元测试、模型引用检查、Python 语法检查和
   renderer bundle 隐私检查通过，
   只证明这些静态/行为断言。模型检查确认仓库中的 26 套模型和 3334 个文件
   引用存在且路径安全，不检查贴图内容、动作质量或运行期损坏回退；Python
@@ -838,3 +838,38 @@ GPU process isn't usable. Goodbye.
 - 排查时应先比较同提交另一套 run 与失败步骤位置，不要把单次 runner 慢 I/O
   误判为关系持久化或语音进程逻辑回归；如果 30 秒仍失败，应按真实场景故障继续
   定位，不得继续盲目放宽。
+
+## 29. `smoke:persona` 被公共端点或 OpenCode Go 兼容要求挡住
+
+现象：
+
+- 公开匿名端点返回 HTTP 402 `FREE_LIMIT`，提示同一网络每 45 秒只能完成
+  1 次回复，或返回 HTTP 429 `RATE_LIMITED`。
+- 模型列表仍列出某个别名，但实际请求返回 HTTP 400
+  `Invalid model or alias: "openai/gpt-6-luna:classic"`；相同请求体还可能
+  持续返回带同一时间戳的旧错误。
+- 直接用户请求偶尔返回缓存的成功样本，但带角色 system prompt 的新请求仍
+  失败；这不能作为人格场景验收样本。
+
+处理方式：
+
+- 先请求公开服务的 `/models` 核对当前别名，再用 `smoke:persona -- --model
+  <Model>` 指定；需要稳定验收时优先使用自备 OpenAI 兼容服务，并通过
+  `--api-key-env <ENV_NAME>` 让脚本读取环境变量。不要把密钥写进命令行、
+  日志或文档。
+- 公开匿名端点若继续使用，应按服务提示设置足够的 `--request-delay-ms` 和
+  `--retry-delay-ms`，不要把瞬时限流当作产品 Provider 回归。
+- 脚本对通用公开端点使用非流式请求并关闭 `x-opencode-session` 头；这是
+  `stream`/`sessionHeader` 的可选兼容能力，产品默认仍为流式并发送该头。
+- 端点持续返回 400/限流时应把真实样本验收标为受阻，只保留自动检查与传输
+  测试证据；不得把超时、重试耗尽或缓存旧成功写成五角色人格验收通过。
+- OpenCode Go 返回 `MissingSessionID` 时传 `--session-header`；返回
+  `Model ... isn't included in OpenCode Go` 时先查询
+  `https://opencode.ai/inference/go/v1/models`，使用当前套餐模型 ID。2026-
+  12-29 的可用验收命令使用 Base URL
+  `https://opencode.ai/inference/go/openai/v1`、模型
+  `deepseek-v4.1-flash`、`--streaming --session-header`，并已完成预检 1 次和
+  五角色三场景 25/25 次真实调用；2026-12-30 继续以
+  `--scenario long-multi-turn` 和 `--scenario role-boundary` 完成新增场景
+  25/25 与 10/10 次调用，均为 `retries=0`、`warnings=0`，两次运行累计
+  五角色五场景 60/60。公开匿名端点仍因 502/401/限流不作为稳定依赖。

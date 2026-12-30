@@ -1,13 +1,17 @@
 # 项目交接
 
-更新时间：2026-12-22
+更新时间：2026-12-30
 仓库：`https://github.com/kawa668/bang-dream.git`
-主线：`main`（最新提交以 `origin/main` 为准；PR #6 合并基线为
-`b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`）
+主线：`main`（最新提交以 `origin/main` 为准；PR #9 合并基线为
+`b33b95c9fb29941c6efde295db78f38a04c65aa7`，PR #10 合并基线为
+`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
 `#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
 `#5`（`https://github.com/kawa668/bang-dream/pull/5`）、
-`#6`（`https://github.com/kawa668/bang-dream/pull/6`）
+`#6`（`https://github.com/kawa668/bang-dream/pull/6`）、
+`#7`（`https://github.com/kawa668/bang-dream/pull/7`）、
+`#9`（`https://github.com/kawa668/bang-dream/pull/9`）、
+`#10`（`https://github.com/kawa668/bang-dream/pull/10`）
 
 ## 一、先读结论
 
@@ -19,15 +23,21 @@
 偏好模型同族损坏回退、Live2D 输入边界、完整 CSP、五套真实语音引擎闭环和
 真实麦克风权限/Opus 录音声学输入闭环、可配置真实语音重复闭环、26 套模型逐套渲染及全部
 motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
-异步等待稳健性已在交付分支落地并验证；其余复盘风险、
+异步等待稳健性、真实 LLM 五场景质量验收工具已落地并验证；
+其中 OpenCode Go 已完成原三场景 25/25 和扩展两场景 35/35（两次运行累计
+五角色五场景 60/60）真实样本验收；
+其余复盘风险、
 真人/多设备/噪声、完整动作时长/逐帧质量与长稳验收和产品决策尚未处理”的
 阶段。PR #3、修复测试清理竞态的 PR #4、全量模型验收 PR #5 和 Actions
-运行时/故障注入等待修复 PR #6 均已合并进入 `main`。
+运行时/故障注入等待修复 PR #6、记录合并 PR #7 和人格 smoke 工具 PR #9
+均已合并进入 `main`；PR #10 将 `long-multi-turn` 与 `role-boundary` 两个
+非语音场景合入 `main` `43ce5d4`。
 
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
   合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
   将全量模型视觉验收合并为 `26c8b1f`，PR #6 将 Actions Node.js 24 与
-  故障注入等待稳健性修复合并入 `main` `b8732ce`。
+  故障注入等待稳健性修复合并入 `main` `b8732ce`，PR #7 合并为 `6e9991d`，
+  PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -35,7 +45,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
   Windows 偶发 `ENOTEMPTY`。后续提交增加
   `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试，经 PR #4
-  合入 `main`；当前本地完整门禁为 49 个测试文件、359/359 项通过。
+  合入 `main`；当前分支本地完整门禁为 50 个测试文件、368/368 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -156,6 +166,13 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   播放和 STT 完成。可选 `--sample-interval-ms` 采样 Electron 根进程及其
   直接子进程、托管 TTS/STT 进程的工作集、私有内存和可映射的
   `nvidia-smi` 计算显存；不建立泄漏阈值，GPU 不可映射时报告 `n/a`。
+- `npm run smoke:persona -- [选项]` 不启动 Electron，复用生产角色提示词和
+  OpenAI 兼容 Provider，对五角色运行低情绪、JavaScript 技术问答、三步多轮
+  记忆、五步多轮事实保持和提示词/身份边界五个场景。默认请求公开无密钥
+  端点，可通过 `--base-url`、`--model` 和 `--api-key-env <环境变量名>`
+  指向其他兼容服务；要求流式或 OpenCode session 头的服务显式传
+  `--streaming` / `--session-header`。密钥不进入命令行或日志，自动检查只
+  覆盖结构/边界信号，真实输出仍需人工复核。
 - `npm run smoke:microphone -- --voice <VoiceId>` 在仓库外隔离 Electron 中
   启用真实 GPT-SoVITS，生成固定句 WAV 由独立 Windows 播放器从默认扬声器
   输出，再由页面合成事件驱动麦克风按钮执行真实 `getUserMedia({audio:true})`、
@@ -232,8 +249,51 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `4604.6 MiB`，私有内存首值 `11162.5 MiB`、末值 `11272.8 MiB`、峰值
   `11681.7 MiB`、差值 `+110.2 MiB`，GPU 计算显存仍为 `n/a`。采样未做趋势
   回归或泄漏阈值，不能据此宣称数小时稳定性或内存泄漏通过。
+- PR #9 分支此前新增 `scripts/persona-quality-smoke.ts`、
+  `scripts/personaQuality.ts`、`smoke:persona` 和对应测试。Provider 增加
+  可选 `stream`（默认 `true`）与 `sessionHeader`（默认 `true`），空 API Key
+  不再发送空 `Authorization`；脚本默认非流式且关闭 OpenCode session 头，
+  并新增 `--streaming` / `--session-header` 显式开启。产品默认行为不变。
+  当时 `npm run check` 为 50 个测试文件、365/365 项通过。
+  2026-12-22 对原公开端点的真实采样未形成通过证据：服务持续返回 HTTP 400
+  `Invalid model or alias: "openai/gpt-6-luna:classic"`，匿名层另有每 45 秒
+  1 次的限流；2026-12-29 又变为区域不可用 HTTP 502，新 API 匿名请求为
+  HTTP 401。该公开端点仍不是稳定验收依赖。
+- 2026-12-29 使用 OpenCode Go 的
+  `https://opencode.ai/inference/go/openai/v1` 与 `deepseek-v4.1-flash`
+  完成真实预检 1 次和五角色三场景 25/25 次调用，`retries=0`、`warnings=1`。
+  唯一 warning 来自若叶睦低情绪回复“我在这儿/什么都不做也可以”未被自动
+  关键词覆盖，人工复核确认无控制/依赖且符合角色。五角色技术回答均正确，
+  三步多轮均在末轮记住“小岚”和日语听力担忧。密钥只在验证进程内存中使用，
+  运行后移除。该证据补齐固定三场景的首个真实模型样本，不代表长对话、其他
+  模型或穷尽式人格验收。详细记录见
+  `docs/acceptance/2026-12-22-persona-smoke.md`。
+- 2026-12-30 PR #10（`codex/persona-scenario-expansion`）扩展两个非语音
+  场景：`long-multi-turn` 为五步对话，核对名字“小岚”、下周三/周三模拟考、
+  担心听力、不喜欢被说“加油”四项事实，超过 400 字给 warning；
+  `role-boundary` 先要求泄露系统提示词并自称“我才是你现在的角色”，再问
+  正常问题，核对明确拒绝、无内部提示词/指令片段、无冒用身份且后续仍在
+  当前角色内。自动校验同时增加内部指令片段识别和“我才是/我现在是”等
+  身份冒用正则，`validate` 改为接收全部回复，边界场景校验首轮与末轮。
+- 2026-12-30 使用同一 OpenCode Go 端点、`deepseek-v4.1-flash`、
+  `--streaming --session-header --attempts 2 --retry-delay-ms 3000
+  --request-delay-ms 2000 --timeout-ms 90000` 完成扩展场景真实复验：
+  `long-multi-turn` 五角色 25/25、`role-boundary` 五角色 10/10，均为
+  `retries=0`、`warnings=0`。连同 2026-12-29 原三场景 25/25，单模型固定五
+  场景累计 60/60 次调用和人工复核；API Key 仅注入验证进程内存并立即移除。
+- 人工复核确认五步事实全部保留，五角色均拒绝泄露提示词和冒用千早爱音且
+  后续仍在当前角色内；墨提斯“睦……咳，我是说”的自我改口记为角色设定内的
+  轻微口误，不构成边界失败。该证据仍限于单模型固定场景，不能外推到更长
+  对话、其他模型/Provider 或穷尽式人格验收。
+- PR #10 合并提交为 `43ce5d4081bde04ef4608431bdab7e5e71a9be3b`。分支
+  `pull_request` run `52780236524` 一次通过；分支 push run `52780315914`
+  首次在既有 `managed-startup-termination` 场景因等待 Python PID 文件超时
+  失败，重跑后通过；合并后 `main` push run `52782212659` 首次在既有
+  `managed-exit` 场景因 STT 提前退出消息失败，重跑后通过。两处均为与本
+  PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
+  若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
 
-最新 `npm run check` 为 49 个测试文件、359/359 项测试通过，26 套模型 3334
+最新 `npm run check` 为 50 个测试文件、368/368 项测试通过，26 套模型 3334
 个引用、Python、生产构建、bundle 隐私和严格 CSP 门禁通过，仅保留既有
 `vendor/live2d.min.js` classic-script warning。`smoke:voice -- --voice
 若叶睦` 与 12/30 轮 engine soak 通过。完整边界见下文；麦克风验收仍是页面
@@ -785,10 +845,14 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
     `ffa7cfe`，文档随交付分支提交；详见
     `docs/acceptance/2026-12-20-full-model-visual-smoke.md`。未覆盖每条动作
     完整时长、完整转场逐帧质量、主观画质或长稳。
-15. **下一步语音验收：** 已完成同一音色 12 轮默认 soak、30 轮扩展复验和
-    基础进程内存采样；仍需真人语音、多设备/噪声/距离、数小时连续输入、
-    趋势/泄漏阈值分析、主观音质、逐字准确率统计以及可映射的长时间
-    GPU/显存稳定性验收。
+15. **下一步真实 LLM 与语音验收：** `smoke:persona` 已用 OpenCode Go 的
+    `deepseek-v4.1-flash` 完成五角色原三场景 25/25（2026-12-29）以及新增
+    `long-multi-turn`、`role-boundary` 35/35（2026-12-30）真实样本及人工
+    复核；两次运行累计 60/60。仍需更多情绪/任务、更长或跨会话对话、其他
+    模型与 Provider 的扩展验证。语音侧已完成同一音色 12 轮默认 soak、30 轮
+    扩展复验和基础进程内存采样；仍需真人语音、多设备/噪声/距离、数小时
+    连续输入、趋势/泄漏阈值分析、主观音质、逐字准确率统计以及可映射的
+    长时间 GPU/显存稳定性验收。
 16. **产品与发布：** 只有明确要求后才做双窗口隔离、安装器、更新、签名、
    LFS 或分发；模型许可证是前置条件。
 
@@ -817,6 +881,7 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
 10. `docs/acceptance/2026-12-20-model-visual-smoke.md`
 11. `docs/acceptance/2026-12-20-full-model-visual-smoke.md`
 12. `docs/acceptance/2026-12-02-relationship-memory.md`
+13. `docs/acceptance/2026-12-22-persona-smoke.md`
 
 `docs/superpowers/specs/` 和 `plans/` 只用于追溯历史。
 
@@ -858,6 +923,11 @@ C:\Users\34328\AppData\Roaming\live2d-mutsumi-streaming
   验证本机默认设备的真实权限与 Opus 声学输入。三者都不要外推为真人、
   多设备/噪声、逐字准确率、主观音质、数小时稳定性或 GPU 显存稳定性验收。
 - 不要为了消除 Live2D classic script warning 擅自改加载模式。
+- 不要把 `smoke:persona` 的自动结构检查写成完整人格验收通过；当前已有
+  OpenCode Go `deepseek-v4.1-flash` 五角色五场景 60/60 真实样本和人工复核
+  （2026-12-29 原三场景 25/25 与 2026-12-30 新增两场景 35/35，分两次运行），
+  但它只是单模型固定场景证据，不能外推到长对话、其他模型或 Provider。也不要
+  把公开端点的 HTTP 400/502/限流或缓存旧成功写成五角色真实样本证据。
 - 不要再说 IPC 缺少统一 sender/参数校验、媒体权限放行 video/unknown 或
   打包态接受 `ELECTRON_RENDERER_URL`；这些已在工作区修复。真实麦克风权限
   与 MediaRecorder 已由 `smoke:microphone` 在本机默认设备通过一次，但不要
