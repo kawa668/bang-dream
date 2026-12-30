@@ -24,14 +24,18 @@ PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
 （`6e9991d3565687e1abdf81cea90349019de4d9b1`）、PR #8
 （`7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`）和 PR #9
 （`b33b95c9fb29941c6efde295db78f38a04c65aa7`）、PR #10
-（`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）。PR #3 合并后的
+（`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）、PR #11
+（`7126e09f9670db6b3d08b86a3cf17696256c5a1f`）、PR #12
+（`9ad1327cc8e3da8f32e9a7eefae6a8511df24f78`）和 PR #13
+（`18071995e1786f6a3cbf2423b1223131e0380223`）。PR #3 合并后的
 Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4
 将该修复带入 `main`；PR #5 合入 26 套模型全量 motions/expressions
 采样帧验收；PR #6 合入 GitHub Actions Node.js 24 运行时升级与故障注入
 条件等待稳健性修复；PR #9 合入真实 LLM 人格场景 smoke 工具与 OpenCode Go
 三场景验收；PR #10 在其上合入五步多轮与提示词/身份边界两个场景；PR #8
-合入真实语音重复 soak 与受控进程资源采样。当前 `main` 测试为 50 个文件、
-368/368 项。
+合入真实语音重复 soak 与受控进程资源采样；PR #13 合入 STT 启动/转写
+超时边界与真实 Python 故障注入时序稳定性修复。当前 `main` 测试为
+50 个文件、369/369 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -818,8 +822,7 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   PR 改动无关的故障注入时序抖动，当前 `main` 最新远端 Check 为成功；后续
   若再次复现，应单独排查共享 Windows runner 上的故障注入稳定性。
 
-2026-12-31 语音超时边界与故障注入稳定性修复（分支
-`codex/voice-timeout-ci-hardening`，待合并）：
+2026-12-31 语音超时边界与故障注入稳定性修复（PR #13 已合并）：
 
 - `STTManager` 的服务启动阶段不再受 `transcriptionTimeoutMs` 控制；转写计时
   仅在服务就绪并进入 `transcribing` 后启动。启动阶段只使用
@@ -829,11 +832,14 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   10 秒，事件宽限 3 秒，PID 文件等待使用 12 秒上限；取消启动、启动超时和
   PID 退出断言保留。挂起 Python 脚本改用内建 `open()` 写 PID，避免
   `pathlib` 冷启动导入开销；产品默认超时不变。
-- 当前分支 `npm run check` 为 50 个测试文件、369/369 项测试通过；十五类
+- 合并前 `npm run check` 为 50 个测试文件、369/369 项测试通过；十五类
   `npm run fault:electron` 通过，STT 提前退出约 2.0 秒、TTS 启动禁用约
   4ms、TTS/STT 启动超时约 10.02 秒且 PID 均退出。本机首次故障注入在未修改
   的 `chat-restart-context` 因重启前记忆仅两条失败，重跑十五类全部通过；
   该场景留作后续 CI 观察项。
+- PR #13 合并提交为 `18071995e1786f6a3cbf2423b1223131e0380223`；分支
+  push run `52790276491` 与 pull_request run `52790328590` 均通过，合并后
+  `main` push run `52790940795` 一次通过且耗时 2m0s。
 
 ## 文档索引
 
