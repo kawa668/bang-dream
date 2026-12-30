@@ -21,15 +21,17 @@ PR #3（`b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`）和 PR #4
 （`dd221e86ef542f11d3b790d29590b20be5705b88`）、PR #5
 （`26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`）、PR #6
 （`b8732ce6d25f018fbf8dbe670ac0d7c898b6429f`）、PR #7
-（`6e9991d3565687e1abdf81cea90349019de4d9b1`）和 PR #9
+（`6e9991d3565687e1abdf81cea90349019de4d9b1`）、PR #8
+（`7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`）和 PR #9
 （`b33b95c9fb29941c6efde295db78f38a04c65aa7`）、PR #10
 （`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）。PR #3 合并后的
 Windows 测试清理竞态已由关系提交收敛等待和确定性 gate 回归修复，PR #4
 将该修复带入 `main`；PR #5 合入 26 套模型全量 motions/expressions
 采样帧验收；PR #6 合入 GitHub Actions Node.js 24 运行时升级与故障注入
 条件等待稳健性修复；PR #9 合入真实 LLM 人格场景 smoke 工具与 OpenCode Go
-三场景验收；PR #10 在其上合入五步多轮与提示词/身份边界两个场景。当前
-`main` 测试为 50 个文件、368/368 项。
+三场景验收；PR #10 在其上合入五步多轮与提示词/身份边界两个场景；PR #8
+合入真实语音重复 soak 与受控进程资源采样。当前 `main` 测试为 50 个文件、
+368/368 项。
 旧 detached worktree 中的 `2a1c236` 不是当前主线。
 
 ## 当前技术栈
@@ -751,6 +753,9 @@ PR #5 合并为 `26c8b1f5e650d2d855e43e11ed725e0bc53cb50c`；Actions 升级与
   TTS/STT PID 均退出；单轮 `smoke:voice -- --voice 若叶睦` 回归通过，当前
   `npm run check` 为 50 个文件、368/368 项。单次负差值不构成无泄漏或长稳
   结论，边界仍与上文相同。
+- PR #8 已合并，合并提交为 `7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`；
+  分支 push run `52786023439` 与 pull_request run `52786034854` 均通过，
+  合并后 `main` push run `52786565976` 一次通过（2m20s）。
 - 上述更早阶段记录中的“工作区/尚未提交”保留为当时状态，当前状态以
   `git` 和最新 CI 为准。
 

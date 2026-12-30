@@ -4,12 +4,14 @@
 仓库：`https://github.com/kawa668/bang-dream.git`
 主线：`main`（最新提交以 `origin/main` 为准；PR #9 合并基线为
 `b33b95c9fb29941c6efde295db78f38a04c65aa7`，PR #10 合并基线为
-`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`）
+`43ce5d4081bde04ef4608431bdab7e5e71a9be3b`，PR #8 合并基线为
+`7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`）
 已合并 PR：`#3`（`https://github.com/kawa668/bang-dream/pull/3`）、
 `#4`（`https://github.com/kawa668/bang-dream/pull/4`）、
 `#5`（`https://github.com/kawa668/bang-dream/pull/5`）、
 `#6`（`https://github.com/kawa668/bang-dream/pull/6`）、
 `#7`（`https://github.com/kawa668/bang-dream/pull/7`）、
+`#8`（`https://github.com/kawa668/bang-dream/pull/8`）、
 `#9`（`https://github.com/kawa668/bang-dream/pull/9`）、
 `#10`（`https://github.com/kawa668/bang-dream/pull/10`）
 
@@ -31,13 +33,14 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
 阶段。PR #3、修复测试清理竞态的 PR #4、全量模型验收 PR #5 和 Actions
 运行时/故障注入等待修复 PR #6、记录合并 PR #7 和人格 smoke 工具 PR #9
 均已合并进入 `main`；PR #10 将 `long-multi-turn` 与 `role-boundary` 两个
-非语音场景合入 `main` `43ce5d4`。
+非语音场景合入 `main` `43ce5d4`；PR #8 将真实语音重复 soak 与进程资源
+采样合入 `main` `7d0ee3b`。
 
 - PR #2 `codex/character-personality-depth` 已合并为 `da43753`，随后 PR #3
   合并为 `b6d6a30`，PR #4 再将测试清理竞态修复合并为 `dd221e8`，PR #5
   将全量模型视觉验收合并为 `26c8b1f`，PR #6 将 Actions Node.js 24 与
   故障注入等待稳健性修复合并入 `main` `b8732ce`，PR #7 合并为 `6e9991d`，
-  PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`。
+  PR #8 合并为 `7d0ee3b`，PR #9 合并为 `b33b95c`，PR #10 合并为 `43ce5d4`。
 - PR #3 已合并为 `b6d6a30981fb7828e1f9a70a24446cc6cd63a13a`；其核心源码
   提交 `ff5b34a`、文档提交 `ea762b1`、状态提交 `4218f81` 和分支/PR 远端
   Windows `Check` 均成功。
@@ -45,7 +48,7 @@ motions/expressions 采样帧验收、GitHub Actions Node.js 24 升级和 CI
   `ChatSessionController` 一个测试删除临时目录时，后台关系记忆提交仍在写，
   Windows 偶发 `ENOTEMPTY`。后续提交增加
   `waitForRelationshipIdle()`，测试清理前先收敛并加 gate 回归测试，经 PR #4
-  合入 `main`；当前分支本地完整门禁为 50 个测试文件、368/368 项通过。
+  合入 `main`；当前 `main` 本地完整门禁为 50 个测试文件、368/368 项通过。
 - 2026-12-18 复盘最初只做审查和文档维护；后续两阶段实施及验证见下文。
 - 旧 detached worktree 中的 `07ed87a` / `2a1c236` 不是当前主线。不要从旧
   worktree 推送、合并或覆盖 `main`。
@@ -608,6 +611,9 @@ Electron 框架和 manifest/model.json 校验：
   TTS/STT PID 均退出；单轮 `smoke:voice -- --voice 若叶睦` 回归通过，当前
   `npm run check` 为 50 个文件、368/368 项。该负差值只是单次采样首末变化，
   不是无泄漏或长稳结论。
+- PR #8 已合并，合并提交为 `7d0ee3b81fde4f5ee38ff439e9772c492d556f9e`；
+  分支 push run `52786023439` 与 pull_request run `52786034854` 均通过，
+  合并后 `main` push run `52786565976` 一次通过（2m20s）。
 - 详细记录见 `docs/acceptance/2026-12-22-voice-soak.md`。该结果只覆盖同一
   音色、固定合成句和 mock LLM 的 12/30 轮重复运行；采样没有趋势回归或泄漏
   阈值，不是数小时稳定性、内存泄漏判定、GPU 显存稳定性、真人/多设备/噪声、
